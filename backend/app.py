@@ -13,7 +13,21 @@ from faculty_live import faculty_live_bp, faculty_live_join_bp
 from live_realtime import ACTIVE_SESSIONS, live_bp, init_live_tables, register_socket_handlers, serialize_session
 
 app = Flask(__name__)
-socketio = SocketIO(app, cors_allowed_origins="*")
+
+from flask_cors import CORS
+
+FRONTEND_URL = os.getenv(
+    "FRONTEND_URL",
+    "http://localhost:8080"
+)
+
+CORS(app, origins=[FRONTEND_URL])
+
+socketio = SocketIO(
+    app,
+    cors_allowed_origins=[FRONTEND_URL],
+    async_mode="threading"
+)
 
 app.register_blueprint(faculty_live_bp)
 app.register_blueprint(faculty_live_join_bp)
@@ -100,4 +114,10 @@ def analytics_summary():
     })
 
 if __name__ == "__main__":
-    socketio.run(app, debug=False, use_reloader=False, host="0.0.0.0", port=5050)
+    socketio.run(
+        app,
+        debug=False,
+        use_reloader=False,
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 5050))
+    )
