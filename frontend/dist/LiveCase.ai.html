@@ -22,10 +22,8 @@
 
   <script src="data.js"></script>
   <script>
-    // BACKEND_URL must be empty string so socket.io always connects to the
-    // current origin (Vite dev server), which proxies /socket.io -> Flask.
-    // Do NOT point this at the tunnel URL or localhost:5050 directly.
-    window.BACKEND_URL = "";
+    const API_BASE_URL = "https://internship1-4e5c.onrender.com";
+    window.API_BASE_URL = API_BASE_URL;
   </script>
   <script type="text/babel" src="primitives.jsx"></script>
   <script type="text/babel" src="faculty.jsx"></script>

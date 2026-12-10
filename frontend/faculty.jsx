@@ -603,7 +603,7 @@ const LiveControl = ({ sessionState, dispatch, caseData, sessionId, liveSession 
         console.log("[faculty] join_session ack", ack);
       });
       // Fetch initial session state via REST as backup
-      fetch(`/api/sessions/${sessionId}`)
+      fetch(`${window.API_BASE_URL}/api/sessions/${sessionId}`)
         .then(res => {
           if (!res.ok) throw new Error(`session_not_found:${res.status}`);
           return res.json();
@@ -1134,7 +1134,7 @@ const FacultyView = ({ stage, setStage, draft, setDraft, sessionState, dispatch,
     );
     const publishCase = caseOverride || caseData;
     try {
-      const res = await fetch("/api/live/sessions", {
+      const res = await fetch(`${window.API_BASE_URL}/api/live/sessions`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

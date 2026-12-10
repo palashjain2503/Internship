@@ -7,7 +7,7 @@ const TWEAK_DEFAULTS = /*EDITMODE-BEGIN*/{
 }/*EDITMODE-END*/;
 
 const apiFetch = async (path, options = {}) => {
-  const res = await fetch(path, {
+  const res = await fetch(`${window.API_BASE_URL}${path}`, {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options
   });
@@ -417,7 +417,7 @@ const App = () => {
 
   useEffectA(() => {
     if (!isStudentJoining || !sessionIdFromUrl) return;
-    fetch(`/api/sessions/${sessionIdFromUrl}`)
+    fetch(`${window.API_BASE_URL}/api/sessions/${sessionIdFromUrl}`)
       .then(r => r.json())
       .then(d => {
         const sessionCase = d?.session?.case_doc;
@@ -458,8 +458,8 @@ const App = () => {
     }
 
     // Reuse existing socket if present, otherwise create one.
-    const backendUrl = window.BACKEND_URL || location.origin;
-    const sock = window.socket || window.io(backendUrl, {
+    const backendUrl = window.API_BASE_URL;
+    const sock = window.socket || window.io(window.API_BASE_URL, {
       path: "/socket.io",
       transports: ["polling"],
       upgrade: false,
@@ -507,7 +507,7 @@ const App = () => {
       const sidFromUrl = new URLSearchParams(window.location.search).get("session_id");
       const activeSid = session_id || sidFromUrl || window.__currentSessionId;
       if (activeSid) {
-        fetch(`/api/sessions/${activeSid}`)
+        fetch(`${window.API_BASE_URL}/api/sessions/${activeSid}`)
           .then(r => r.json())
           .then(d => {
             if (d.session) dispatch({ type: "setSessionSnapshot", session: d.session });

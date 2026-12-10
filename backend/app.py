@@ -20,7 +20,7 @@ from flask_cors import CORS
 
 FRONTEND_URL = os.getenv(
     "FRONTEND_URL",
-    "http://localhost:8080"
+    "https://internship-kivp.onrender.com"
 )
 
 CORS(app, origins=[FRONTEND_URL])

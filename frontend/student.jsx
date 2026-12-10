@@ -503,7 +503,7 @@ const StudentView = ({ stage, setStage, studentName, setStudentName, sessionStat
 
   const ensureSessionExists = async () => {
     try {
-      const res = await fetch(`/api/sessions/${sessionId}`);
+      const res = await fetch(`${window.API_BASE_URL}/api/sessions/${sessionId}`);
       if (!res.ok) {
         setJoinError("Session not found. Ask your instructor to restart the session.");
         return false;
