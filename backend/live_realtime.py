@@ -3,7 +3,6 @@ import sqlite3
 import uuid
 from datetime import datetime
 from collections import Counter
-from pathlib import Path
 from urllib.parse import urlparse
 
 from flask import Blueprint, jsonify, request
@@ -14,7 +13,6 @@ live_bp = Blueprint("live_realtime", __name__, url_prefix="/api/live")
 ACTIVE_SESSIONS = {}
 
 DB_PATH = "livecase.db"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def now_iso():
@@ -37,13 +35,6 @@ def _is_local_base_url(value):
     return host in ("localhost", "127.0.0.1", "0.0.0.0")
 
 
-def _read_tunnel_url():
-    marker = PROJECT_ROOT / "TUNNEL_URL.txt"
-    if not marker.exists():
-        return None
-    return _clean_base_url(marker.read_text(encoding="utf-8").strip())
-
-
 def _request_public_origin():
     forwarded_proto = request.headers.get("X-Forwarded-Proto")
     forwarded_host = request.headers.get("X-Forwarded-Host")
@@ -56,12 +47,10 @@ def _request_public_origin():
 def build_join_url(session_id, frontend_base_url=None):
     explicit_base = _clean_base_url(frontend_base_url)
     configured_base = _clean_base_url(os.environ.get("FRONTEND_BASE_URL"))
-    tunnel_base = _read_tunnel_url()
     request_base = _request_public_origin()
 
     base = (
         (explicit_base if explicit_base and not _is_local_base_url(explicit_base) else None)
-        or tunnel_base
         or configured_base
         or explicit_base
         or request_base

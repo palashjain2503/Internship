@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 import re
 from itertools import cycle
@@ -19,8 +20,30 @@ from docx import Document
 
 load_dotenv()
 
-DEFAULT_MODEL = os.getenv("GROQ_MODEL", "llama-3.1-8b-instant")
-SUMMARY_MODEL = os.getenv("GROQ_SUMMARY_MODEL", DEFAULT_MODEL)
+logger = logging.getLogger(__name__)
+
+MODEL_REPLACEMENTS = {
+    "llama-3.1-8b-instant": "openai/gpt-oss-20b",
+    "llama-3.3-70b-versatile": "openai/gpt-oss-120b",
+}
+
+
+def _configured_model(env_name: str, default: str) -> str:
+    model = os.getenv(env_name) or default
+    replacement = MODEL_REPLACEMENTS.get(model)
+    if replacement:
+        logger.warning(
+            "%s uses retired Groq model %s; using %s instead.",
+            env_name,
+            model,
+            replacement,
+        )
+        return replacement
+    return model
+
+
+DEFAULT_MODEL = _configured_model("GROQ_MODEL", "openai/gpt-oss-20b")
+SUMMARY_MODEL = _configured_model("GROQ_SUMMARY_MODEL", DEFAULT_MODEL)
 
 
 def _env_first(*names: str) -> str | None:

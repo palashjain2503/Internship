@@ -6,14 +6,14 @@
 
 **1. Purpose & Scope**
 - **Purpose**: Describe the functional and non-functional requirements, architecture, deployment and operational constraints for the LiveCase project so stakeholders can evaluate, deploy, and scale the system.
-- **Scope**: Backend API + real-time engine, frontend single-page app, lightweight persistence (SQLite), and developer-friendly tunnelling for exposing local service (Cloudflare Tunnel). Document covers current implementation, assumptions, scalability to 50–60 students, security implications, and recommended improvements.
+- **Scope**: Backend API + real-time engine, frontend single-page app, lightweight persistence (SQLite), and deployment on managed hosting. Document covers current implementation, assumptions, scalability to 50–60 students, security implications, and recommended improvements.
 
 **2. System Overview**
 - **High level**: A Flask-based backend exposing REST APIs and a Socket.IO real-time layer for live sessions; a client-side React-based frontend (single HTML/JS bundle) that connects to Socket.IO and REST endpoints.
 - **Runtime**: Single-process Python app launched via `socketio.run(app, host=0.0.0.0, port=5050)` in [backend/app.py](backend/app.py).
 - **Persistence**: Local SQLite database `livecase.db` managed by [backend/db.py](backend/db.py) and [backend/live_realtime.py](backend/live_realtime.py) for sessions, questions, and responses.
 - **AI agent**: [backend/agent.py](backend/agent.py) integrates with Groq (or configured LLM provider) to generate case documents; it uses environment keys and rotates among them.
-- **Local exposure for demos**: Tunnel URL read from `TUNNEL_URL.txt` by [backend/live_realtime.py](backend/live_realtime.py) to build student join links; intended for use with Cloudflare Tunnel or equivalent.
+- **Public access**: Hosted frontend and backend URLs are configured through environment variables; local join links use the request origin.
 
 **3. Actors & Users**
 - **Faculty (teacher)**: creates sessions, composes/generates case documents, pushes questions live, locks/reveals results, ends sessions.
@@ -25,13 +25,13 @@
 - FR-2: Case management: create, list, fetch cases through `/api/cases` endpoints; generation via `/api/cases/<id>/generate` using `run_case_generation` in [backend/agent.py](backend/agent.py).
 - FR-3: Live session lifecycle: create sessions (`/api/live/sessions`), retrieve session details, maintain in-memory `ACTIVE_SESSIONS` and persist session/questions/responses to SQLite on specific lifecycle events.
 - FR-4: Real-time interactions: Socket.IO events for `join_session`, `teacher_new_question`, `submit_answer`, `teacher_lock_question`, `teacher_reveal_results`, `teacher_end_session` (implemented in [backend/live_realtime.py](backend/live_realtime.py)).
-- FR-5: Join URL generation that prefers configured `FRONTEND_BASE_URL`, `TUNNEL_URL.txt`, or request origin.
+- FR-5: Join URL generation that prefers the request's frontend URL, configured `FRONTEND_BASE_URL`, or request origin.
 
 **5. Non-Functional Requirements (NFRs)**
 - NFR-1: Availability — service should be reachable during class hours; defaults to single-host availability.
 - NFR-2: Performance — real-time latency for Socket.IO messages should be under 250ms in normal network conditions.
 - NFR-3: Scalability — support at least 50–60 concurrent students per session; guidelines and limits discussed in Section 8.
-- NFR-4: Security — secrets must not be committed; TLS termination expected at edge (Cloudflare or host); inputs validated server-side.
+- NFR-4: Security — secrets must not be committed; TLS termination is provided by the hosting platform; inputs are validated server-side.
 - NFR-5: Maintainability — codebase is small and modular; tests and CI are recommended.
 
 **6. Data Model (high level)**
@@ -44,19 +44,11 @@
 - REST endpoints (see [backend/app.py](backend/app.py)): `/api/health`, `/api/cases`, `/api/cases/<id>`, `/api/cases/<id>/generate`, `/api/sessions`, `/api/sessions/<id>`, `/api/questions`, `/api/analytics`.
 - Socket.IO events (see [backend/live_realtime.py](backend/live_realtime.py)): `connect`, `disconnect`, `join_session`, `teacher_new_question`, `submit_answer`, `teacher_lock_question`, `teacher_reveal_results`, `teacher_end_session`, and various emitted events like `session_snapshot`, `new_question`, `answer_submitted`, `answer_received`, `results_revealed`, `session_ended`.
 
-**8. Deployment and Cloudflare Tunnel Explanation**
-- What Cloudflare Tunnel (cloudflared) does:
-  - Establishes an outbound, authenticated tunnel from your local host to Cloudflare's edge network.
-  - Cloudflare assigns a stable public hostname (or a random subdomain) which proxies traffic to the local service over the persistent tunnel connection.
-  - TLS is terminated at Cloudflare's edge; your local app receives proxied requests via the tunnel.
-  - Advantages: easily expose local servers without firewall/port forwarding, TLS by default, can integrate with Access/Gateway for auth.
-  - Caveats: Cloudflare Tunnel is not a production load-balancer: it terminates at a single origin (your machine or a single host) unless you front multiple origins with a load balancing setup. The tunnel itself does not horizontally scale your app.
-- How this repo uses a tunnel:
-  - `TUNNEL_URL.txt` is read by the server ([backend/live_realtime.py](backend/live_realtime.py)) to populate join links given the tunnel's public hostname.
-  - Developer flow: run `cloudflared tunnel --url http://localhost:5050` (or `cloudflared tunnel run <name>`) and save the public URL into `TUNNEL_URL.txt` so join links point to the accessible host.
-- Production recommendation:
-  - For production, prefer hosting on a cloud provider (containers, PaaS) behind a proper load balancer and a managed TLS certificate rather than relying on a single Cloudflare Tunnel from a developer machine.
-  - If using Cloudflare Tunnels for production, set up multiple origin instances, Cloudflare Load Balancer, and health checks.
+**8. Deployment**
+- The frontend and backend are deployed as separate managed services.
+- Configure `FRONTEND_URL` for CORS and `FRONTEND_BASE_URL` for generated student join links.
+- Configure `GROQ_API_KEY` and, optionally, `GROQ_MODEL` in the backend service environment.
+- TLS and public routing are provided by the hosting platform.
 
 **9. Scalability Analysis — Is it ready for 50–60 students? (Honest assessment)**
 - Current design: single-process Flask app with Flask-SocketIO and in-memory session store (`ACTIVE_SESSIONS`) and SQLite persistence.
@@ -86,7 +78,7 @@
   - Limit LLM concurrency and queue generation requests; show progress UI to user; implement timeouts and graceful failures.
 - Medium-term:
   - Containerize (`Dockerfile`) and deploy behind a load balancer (Kubernetes, ECS, or App Service). Use autoscaling policies based on CPU and connection counts.
-  - Add TLS + domain (Cloudflare is fine as CDN/edge); for real-time scale use dedicated origins rather than a dev tunnel.
+  - Use the hosting platform's TLS and managed routing; for real-time scale use dedicated backend instances.
   - Add authentication (short-lived tokens), rate limiting, input sanitization.
   - Implement monitoring (Prometheus/Grafana or cloud provider metrics), structured logging, and Sentry for errors.
 - Long-term:
@@ -97,7 +89,7 @@
 - Store secrets in environment variables or a secrets manager (Azure Key Vault, AWS Secrets Manager). Do not commit keys.
 - Add authentication for faculty endpoints to avoid unauthorized session creation/control.
 - Sanitize user inputs before storing or forwarding to LLMs.
-- Enforce HTTPS (Cloudflare or host-provided TLS).
+- Enforce HTTPS through the hosting platform.
 - Limit CORS to trusted origins in production (the server currently allows `cors_allowed_origins='*'`).
 
 **13. Testing & Validation**
@@ -112,13 +104,6 @@
 # from repo root
 cd backend
 python app.py
-```
-
-- Start Cloudflare Tunnel (dev):
-
-```powershell
-cloudflared tunnel --url http://localhost:5050
-# save the public URL to TUNNEL_URL.txt for join links
 ```
 
 - Run frontend (dev):
