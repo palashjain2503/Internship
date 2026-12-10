@@ -1,8 +1,15 @@
 // Student view  -  QR landing  -  read case  -  AI agent chat + live poll
 const { useState: useStateS, useEffect: useEffectS, useRef: useRefS, useMemo: useMemoS } = React;
 
+const formatRoomCode = (sessionId) => {
+  if (!sessionId) return "----";
+  return sessionId.replace(/^sess_/, "").toUpperCase();
+};
+
+const getSessionId = () => new URLSearchParams(window.location.search).get("session_id") || "";
+
 // ===== JOIN SCREEN =====
-const StudentJoin = ({ onJoin, caseData }) => {
+const StudentJoin = ({ onJoin, caseData, socketConnected, sessionId, error }) => {
   const [name, setName] = useStateS("");
   const c = caseData;
   return (
@@ -11,12 +18,16 @@ const StudentJoin = ({ onJoin, caseData }) => {
         <div style={{ width: 44, height: 44, margin: "0 auto 18px", background: "var(--ochre-bg)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--ochre-ink)" }}>
           <Icon name="qr" size={20} />
         </div>
-        <div className="eyebrow" style={{ marginBottom: 6 }}>Room  -  HL-621</div>
+        <div className="eyebrow" style={{ marginBottom: 6 }}>Room  -  {formatRoomCode(sessionId)}</div>
         <h1 className="serif" style={{ fontSize: 26, fontWeight: 500, margin: "0 0 8px", letterSpacing: "-0.01em", lineHeight: 1.2 }}>
           {c.title}
         </h1>
-        <div className="mono dim text-xs" style={{ marginBottom: 24 }}>
+        <div className="mono dim text-xs" style={{ marginBottom: 16 }}>
           {c.instructor}  -  {c.course}
+        </div>
+        <div style={{ marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
+          <div style={{ width: 8, height: 8, borderRadius: "50%", background: socketConnected ? "#22c55e" : "#f59e0b", transition: "background 0.4s", boxShadow: socketConnected ? "0 0 0 3px rgba(34,197,94,0.2)" : "0 0 0 3px rgba(245,158,11,0.2)" }} />
+          <span className="mono dim text-xs">{socketConnected ? "Connected" : "Connecting to session..."}</span>
         </div>
         <div style={{ textAlign: "left", marginBottom: 16 }}>
           <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: "var(--ink-2)" }}>Display name <span className="dim">(optional)</span></div>
@@ -25,7 +36,17 @@ const StudentJoin = ({ onJoin, caseData }) => {
         <Btn variant="ochre" style={{ width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: 14 }} onClick={() => onJoin(name)}>
           Join the session <Icon name="arrR" size={14} />
         </Btn>
-        <div className="mono dim" style={{ fontSize: 10, marginTop: 14, lineHeight: 1.5 }}>
+        {error && (
+          <div className="mono dim" style={{ fontSize: 10, marginTop: 10, color: "var(--terra)", lineHeight: 1.5 }}>
+            {error}
+          </div>
+        )}
+        {!socketConnected && (
+          <div className="mono dim" style={{ fontSize: 10, marginTop: 10, color: "#f59e0b", lineHeight: 1.5 }}>
+            Waiting for server connection. Joining will work once connected.
+          </div>
+        )}
+        <div className="mono dim" style={{ fontSize: 10, marginTop: 10, lineHeight: 1.5 }}>
           No account needed. Your instructor won't see your real name unless you write it.
         </div>
       </div>
@@ -34,7 +55,7 @@ const StudentJoin = ({ onJoin, caseData }) => {
 };
 
 // ===== CASE READER =====
-const StudentReader = ({ onConfirmRead, studentName, caseData }) => {
+const StudentReader = ({ onConfirmRead, studentName, caseData, sessionId }) => {
   const c = caseData;
   const [scrollPct, setScrollPct] = useStateS(0);
   const [confirmed, setConfirmed] = useStateS(false);
@@ -58,7 +79,7 @@ const StudentReader = ({ onConfirmRead, studentName, caseData }) => {
       <div style={{ padding: "12px 32px", borderBottom: "1px solid var(--rule)", background: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
         <div className="flex items-center gap-3">
           <Chip icon="dot" tone="sage">Connected</Chip>
-          <span className="mono dim text-xs">HL-621  -  {studentName || "Anonymous"}</span>
+          <span className="mono dim text-xs">{formatRoomCode(sessionId)}  -  {studentName || "Anonymous"}</span>
         </div>
         <div className="flex items-center gap-3">
           <div className="mono text-xs dim">{scrollPct}% read</div>
@@ -127,8 +148,23 @@ const StudentReader = ({ onConfirmRead, studentName, caseData }) => {
   );
 };
 
+const StudentEnded = ({ sessionId, endedAt }) => (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", minHeight: "100%", padding: "40px 32px" }}>
+    <div className="card" style={{ padding: "32px 36px", maxWidth: 480, textAlign: "center" }}>
+      <div className="eyebrow" style={{ marginBottom: 6 }}>Session ended</div>
+      <div className="serif" style={{ fontSize: 24, fontWeight: 500, margin: "0 0 8px" }}>Thanks for joining</div>
+      <div className="mono dim text-xs" style={{ marginBottom: 12 }}>
+        Room {formatRoomCode(sessionId)}{endedAt ? `  -  ${endedAt}` : ""}
+      </div>
+      <div style={{ fontSize: 13, color: "var(--ink-3)", lineHeight: 1.5 }}>
+        Your instructor ended the live session. You can close this tab.
+      </div>
+    </div>
+  </div>
+);
+
 // ===== DISCUSSION (case + agent + live question) =====
-const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, caseData }) => {
+const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, caseData, sessionId }) => {
   const c = caseData;
   const liveQ = sessionState.questions.find(q => q.id === sessionState.activeQuestionId);
   const [agentOpen, setAgentOpen] = useStateS(true);
@@ -139,7 +175,7 @@ const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, cas
         <div style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--paper)", borderBottom: "1px solid var(--rule)", padding: "12px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
           <div className="flex items-center gap-3">
             <Chip icon="dot" tone="sage">In session</Chip>
-            <span className="mono dim text-xs">HL-621  -  {studentName || "Anonymous"}</span>
+            <span className="mono dim text-xs">{formatRoomCode(sessionId)}  -  {studentName || "Anonymous"}</span>
           </div>
           <div className="flex items-center gap-2">
             <Btn variant="ghost" size="sm" icon="book">Case</Btn>
@@ -149,7 +185,7 @@ const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, cas
 
         <div style={{ padding: "24px 28px 60px", maxWidth: 720, margin: "0 auto" }}>
           {liveQ && liveQ.status !== "draft" && (
-            <StudentLiveQuestion q={liveQ} dispatch={dispatch} studentId={studentId} answers={sessionState.answers[liveQ.id] || []} results={sessionState.results[liveQ.id]} attendance={sessionState.attendance} />
+            <StudentLiveQuestion q={liveQ} dispatch={dispatch} studentId={studentId} sessionId={sessionId} answers={sessionState.answers[liveQ.id] || []} results={sessionState.results[liveQ.id]} attendance={sessionState.attendance} />
           )}
 
           <div className="doc" style={{ padding: "40px 48px", marginTop: liveQ ? 24 : 0 }}>
@@ -173,7 +209,7 @@ const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, cas
 };
 
 // ===== LIVE QUESTION CARD (student) =====
-const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attendance }) => {
+const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attendance, sessionId }) => {
   const [selected, setSelected] = useStateS([]);
   const [openText, setOpenText] = useStateS("");
   const myAnswer = answers.find(a => a.studentId === studentId);
@@ -181,12 +217,32 @@ const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attenda
   const revealed = q.status === "revealed";
 
   const submit = () => {
+    const currentSessionId = sessionId || getSessionId();
+    if (!currentSessionId) {
+      console.warn("Missing session_id in URL query string");
+      return;
+    }
+
     if (q.kind === "poll") {
       if (selected.length === 0) return;
+      const answer = selected;
+      window.socket?.emit("submit_answer", {
+        session_id: currentSessionId,
+        question_id: q.id,
+        user_id: studentId,
+        answer
+      });
       dispatch({ type: "answer", qid: q.id, answer: { studentId, choices: selected } });
     } else {
-      if (!openText.trim()) return;
-      dispatch({ type: "answer", qid: q.id, answer: { studentId, text: openText } });
+      const text = openText.trim();
+      if (!text) return;
+      window.socket?.emit("submit_answer", {
+        session_id: currentSessionId,
+        question_id: q.id,
+        user_id: studentId,
+        answer: text
+      });
+      dispatch({ type: "answer", qid: q.id, answer: { studentId, text } });
     }
   };
 
@@ -441,10 +497,93 @@ const Bubble = ({ role, text }) => {
 };
 
 // ===== STUDENT ROOT =====
-const StudentView = ({ stage, setStage, studentName, setStudentName, sessionState, dispatch, studentId, caseData }) => {
-  if (stage === "join") return <StudentJoin caseData={caseData} onJoin={(n) => { setStudentName(n); setStage("read"); }} />;
-  if (stage === "read") return <StudentReader caseData={caseData} studentName={studentName} onConfirmRead={() => setStage("discuss")} />;
-  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} dispatch={dispatch} />;
+const StudentView = ({ stage, setStage, studentName, setStudentName, sessionState, dispatch, studentId, caseData, socket, socketConnected, sessionEnded, sessionEndedAt }) => {
+  const sessionId = useMemoS(() => getSessionId(), []);
+  const [joinError, setJoinError] = useStateS("");
+
+  const ensureSessionExists = async () => {
+    try {
+      const res = await fetch(`/api/sessions/${sessionId}`);
+      if (!res.ok) {
+        setJoinError("Session not found. Ask your instructor to restart the session.");
+        return false;
+      }
+      return true;
+    } catch (err) {
+      setJoinError("Cannot reach the backend. Check that the server is running.");
+      return false;
+    }
+  };
+
+  const handleJoin = async (name) => {
+    const normalized = name?.trim() || "Guest";
+    if (!sessionId) {
+      console.warn("[student] Missing session_id in URL query string");
+      setJoinError("Missing session id. Use the latest join link.");
+      return;
+    }
+    setJoinError("");
+
+    if (!await ensureSessionExists()) return;
+
+    // Store for refetch in user_joined handler
+    window.__currentSessionId = sessionId;
+
+    const doEmit = (sock) => {
+      console.log("[student] Emitting join_session for", sessionId, "name:", normalized);
+      sock.emit("join_session", {
+        session_id: sessionId,
+        user_id: studentId,
+        name: normalized,
+        role: "student"
+      }, (ack) => {
+        if (!ack || ack.ok === false) {
+          console.warn("[student] join_session failed", ack);
+          setJoinError("Join failed. Ask your instructor to restart the session.");
+          return;
+        }
+        console.log("[student] join_session ack", ack);
+        setStudentName(normalized);
+        setStage("read");
+      });
+    };
+
+    // Use prop socket first, fall back to window.socket
+    const sock = socket || window.socket;
+
+    if (!sock) {
+      // Socket hasn't been created yet — wait a moment and retry
+      console.warn("[student] Socket not available yet, waiting...");
+      const retryInterval = setInterval(() => {
+        const s = window.socket;
+        if (s) {
+          clearInterval(retryInterval);
+          if (s.connected) {
+            doEmit(s);
+          } else {
+            if (s.disconnected) s.connect(); // force reconnect if it gave up
+            s.once("connect", () => doEmit(s));
+          }
+        }
+      }, 100);
+      // Give up after 10 seconds
+      setTimeout(() => clearInterval(retryInterval), 10000);
+    } else if (sock.connected) {
+      doEmit(sock);
+    } else {
+      // Socket exists but not yet connected — force reconnect and wait
+      console.log("[student] Socket not yet connected, forcing reconnect...");
+      if (sock.disconnected) sock.connect(); // kick it if it gave up
+      sock.once("connect", () => doEmit(sock));
+    }
+
+    // Stage update happens after a successful join ack.
+  };
+
+  if (sessionEnded) return <StudentEnded sessionId={sessionId} endedAt={sessionEndedAt} />;
+  if (stage === "join") return <StudentJoin caseData={caseData} onJoin={handleJoin} socketConnected={socketConnected} sessionId={sessionId} error={joinError} />;
+  if (stage === "read") return <StudentReader caseData={caseData} studentName={studentName} onConfirmRead={() => setStage("discuss")} sessionId={sessionId} />;
+  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} dispatch={dispatch} sessionId={sessionId} />;
   return null;
 };
 

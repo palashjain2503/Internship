@@ -1,8 +1,14 @@
 // Faculty view  -  create case, generating, preview, live control
 const { useState: useStateF, useEffect: useEffectF, useRef: useRefF, useMemo: useMemoF } = React;
 
+const formatRoomCode = (sessionId) => {
+  if (!sessionId) return "----";
+  return sessionId.replace(/^sess_/, "").toUpperCase();
+};
+
 // ===== CREATE CASE FORM =====
 const CreateCase = ({ onGenerate, draft, setDraft, error }) => {
+  const [customFramework, setCustomFramework] = useStateF("");
   const addLink = () => setDraft({ ...draft, links: [...draft.links, ""] });
   const setLink = (i, v) => { const next = draft.links.slice(); next[i] = v; setDraft({ ...draft, links: next }); };
   const removeLink = (i) => { const next = draft.links.filter((_, idx) => idx !== i); setDraft({ ...draft, links: next }); };
@@ -10,6 +16,16 @@ const CreateCase = ({ onGenerate, draft, setDraft, error }) => {
     const has = draft.frameworks.includes(f);
     const next = has ? draft.frameworks.filter(x => x !== f) : [...draft.frameworks, f];
     setDraft({ ...draft, frameworks: next });
+  };
+  const addCustomFramework = () => {
+    const value = customFramework.trim();
+    if (!value) return;
+    const exists = draft.frameworks.some(f => f.trim().toLowerCase() === value.toLowerCase());
+    if (!exists) setDraft({ ...draft, frameworks: [...draft.frameworks, value] });
+    setCustomFramework("");
+  };
+  const removeFramework = (f) => {
+    setDraft({ ...draft, frameworks: draft.frameworks.filter(x => x !== f) });
   };
   const complete = true;
 
@@ -93,17 +109,56 @@ const CreateCase = ({ onGenerate, draft, setDraft, error }) => {
         </Field>
 
         <Field label="Frameworks to teach" hint="We weave these into the case without naming them bluntly.">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-            {FRAMEWORKS.map(f => (
-              <button
-                key={f}
-                onClick={() => toggleFramework(f)}
-                className={`btn ghost sm ${draft.frameworks.includes(f) ? "focus-ring" : ""}`}
-                style={{ borderColor: draft.frameworks.includes(f) ? "var(--ink)" : "var(--rule-2)" }}
-              >
-                {draft.frameworks.includes(f) ? "" : ""} {f}
-              </button>
-            ))}
+          <div className="flex col gap-3">
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {FRAMEWORKS.map(f => (
+                <button
+                  key={f}
+                  onClick={() => toggleFramework(f)}
+                  className={`btn ghost sm ${draft.frameworks.includes(f) ? "focus-ring" : ""}`}
+                  style={{ borderColor: draft.frameworks.includes(f) ? "var(--ink)" : "var(--rule-2)" }}
+                >
+                  {draft.frameworks.includes(f) ? "" : ""} {f}
+                </button>
+              ))}
+            </div>
+
+            <div className="card" style={{ padding: 12, background: "var(--paper-2)" }}>
+              <div className="flex items-center gap-2">
+                <textarea
+                  className="textarea"
+                  rows={2}
+                  value={customFramework}
+                  onChange={e => setCustomFramework(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                      e.preventDefault();
+                      addCustomFramework();
+                    }
+                  }}
+                  placeholder="Enter your own framework, rubric, lens, or teaching model"
+                  style={{ flex: 1, minHeight: 54 }}
+                />
+                <Btn variant="ghost" size="sm" icon="plus" onClick={addCustomFramework}>Add</Btn>
+              </div>
+              <div className="mono dim" style={{ fontSize: 10, marginTop: 6 }}>Custom entries are sent with the case-generation prompt.</div>
+            </div>
+
+            {draft.frameworks.length > 0 && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {draft.frameworks.map(f => (
+                  <button
+                    key={f}
+                    onClick={() => removeFramework(f)}
+                    className="btn ghost sm"
+                    style={{ borderColor: "var(--ink)", background: "var(--paper)" }}
+                    title="Remove framework"
+                  >
+                    <Icon name="x" size={11} /> {f}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </Field>
 
@@ -226,7 +281,7 @@ const Dropzone = ({ files, onChange }) => {
 const Generating = ({ onDone, draft, isReady, logs }) => {
   const [step, setStep] = useStateF(0);
   const steps = [
-    { label: "Reading sources", detail: `${draft.links.filter(l=>l.trim()).length} article${draft.links.filter(l=>l.trim()).length===1?"":"s"}` },
+    { label: "Reading sources", detail: `${draft.links.filter(l => l.trim()).length} article${draft.links.filter(l => l.trim()).length === 1 ? "" : "s"}` },
     { label: "Mapping the dilemma", detail: "Identifying decision, constraints, stakeholders" },
     { label: "Weaving frameworks", detail: draft.frameworks.slice(0, 2).join("  -  ") || "General analysis" },
     { label: "Drafting the two-pager", detail: `~${draft.pages * 550} words` },
@@ -266,13 +321,13 @@ const Generating = ({ onDone, draft, isReady, logs }) => {
           const done = isReady || i <= step || (i < completedCount + 1);
           return (
             <div key={i} className="card" style={{ padding: 12, borderColor: done ? "var(--ochre)" : "var(--rule)", background: done ? "var(--ochre-bg)" : "var(--paper)" }}>
-            <div className="flex items-center justify-between">
-              <div style={{ fontWeight: 500 }}>{s.label}</div>
-              {done && <Icon name="check" size={12} />}
+              <div className="flex items-center justify-between">
+                <div style={{ fontWeight: 500 }}>{s.label}</div>
+                {done && <Icon name="check" size={12} />}
+              </div>
+              <div className="mono dim" style={{ fontSize: 10, marginTop: 3 }}>{s.detail}</div>
             </div>
-            <div className="mono dim" style={{ fontSize: 10, marginTop: 3 }}>{s.detail}</div>
-          </div>
-        );
+          );
         })}
       </div>
 
@@ -286,26 +341,107 @@ const Generating = ({ onDone, draft, isReady, logs }) => {
 };
 
 // ===== PREVIEW / EDIT =====
-const CasePreview = ({ onPublish, onBack, caseData }) => {
+const CasePreview = ({ onPublish, onBack, caseData, onUpdateCase }) => {
   const c = caseData;
+  const titleRef = useRefF(null);
+  const subtitleRef = useRefF(null);
+  const sectionHeadingRefs = useRefF([]);
+  const sectionBodyRefs = useRefF([]);
+  const caseToFullText = (doc) => (doc.sections || [])
+    .map(s => [s.heading, s.body].filter(Boolean).join("\n"))
+    .join("\n\n");
+  const [mode, setModeRaw] = useStateF("read"); // read | edit | whole
+  const [wholeTitle, setWholeTitle] = useStateF(c.title || "");
+  const [wholeSubtitle, setWholeSubtitle] = useStateF(c.subtitle || "");
+  const [wholeCaseText, setWholeCaseText] = useStateF(caseToFullText(c));
+
+  useEffectF(() => {
+    setWholeTitle(c.title || "");
+    setWholeSubtitle(c.subtitle || "");
+    setWholeCaseText(caseToFullText(c));
+  }, [c.title, c.subtitle, c.sections]);
+
+  const wordCountFor = (sections) => sections.reduce((total, section) => {
+    return total + (section.body || "").trim().split(/\s+/).filter(Boolean).length;
+  }, 0);
+
+  const caseFromWholeText = () => {
+    const body = wholeCaseText.trim();
+    const sections = body
+      ? [{ heading: "Case Study", body }]
+      : (c.sections || []);
+    const wordCount = wordCountFor(sections);
+    return {
+      ...c,
+      title: wholeTitle.trim() || c.title,
+      subtitle: wholeSubtitle.trim(),
+      sections,
+      wordCount: wordCount || c.wordCount,
+      word_count: wordCount || c.word_count || c.wordCount
+    };
+  };
+
+  const readEditedCase = () => {
+    if (mode === "whole") return caseFromWholeText();
+    const sections = (c.sections || []).map((s, i) => ({
+      ...s,
+      heading: sectionHeadingRefs.current[i]?.innerText?.trim() || s.heading,
+      body: sectionBodyRefs.current[i]?.innerText?.trim() || s.body
+    }));
+    const wordCount = wordCountFor(sections);
+    return {
+      ...c,
+      title: titleRef.current?.innerText?.trim() || c.title,
+      subtitle: subtitleRef.current?.innerText?.trim() || c.subtitle,
+      sections,
+      wordCount: wordCount || c.wordCount,
+      word_count: wordCount || c.word_count || c.wordCount
+    };
+  };
+
+  const persistEdits = () => {
+    onUpdateCase?.(readEditedCase());
+  };
+
+  const setMode = (nextMode) => {
+    if (mode === "edit") {
+      const edited = readEditedCase();
+      onUpdateCase?.(edited);
+      if (nextMode === "whole") {
+        setWholeTitle(edited.title || "");
+        setWholeSubtitle(edited.subtitle || "");
+        setWholeCaseText(caseToFullText(edited));
+      }
+    }
+    if (mode === "whole") {
+      onUpdateCase?.(caseFromWholeText());
+    }
+    setModeRaw(nextMode);
+  };
+
   const downloadDoc = () => {
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${c.title}</title></head><body>`
-      + `<h1>${c.title}</h1>`
-      + `<p><em>${c.subtitle || ""}</em></p>`
-      + `<p>${c.course || ""} ${c.subject ? "- " + c.subject : ""}</p>`
-      + (c.sections || []).map(s => `<h2>${s.heading}</h2><p>${s.body}</p>`).join("")
+    const edited = readEditedCase();
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${edited.title}</title></head><body>`
+      + `<h1>${edited.title}</h1>`
+      + `<p><em>${edited.subtitle || ""}</em></p>`
+      + `<p>${edited.course || ""} ${edited.subject ? "- " + edited.subject : ""}</p>`
+      + (edited.sections || []).map(s => `<h2>${s.heading}</h2><p>${s.body}</p>`).join("")
       + `</body></html>`;
     const blob = new Blob([html], { type: "application/msword" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `${(c.title || "case").replace(/\s+/g, "-").toLowerCase()}.doc`;
+    link.download = `${(edited.title || "case").replace(/\s+/g, "-").toLowerCase()}.doc`;
     document.body.appendChild(link);
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
   };
-  const [mode, setMode] = useStateF("read"); // read | edit
+  const publishEditedCase = () => {
+    const edited = readEditedCase();
+    onUpdateCase?.(edited);
+    onPublish(edited);
+  };
   return (
     <div style={{ padding: "20px 32px 60px", maxWidth: 1180, margin: "0 auto" }}>
       <div className="flex items-center justify-between" style={{ marginBottom: 16 }}>
@@ -317,22 +453,45 @@ const CasePreview = ({ onPublish, onBack, caseData }) => {
         <div className="flex items-center gap-2">
           <Segmented value={mode} onChange={setMode} size="sm" options={[
             { value: "read", label: "Read", icon: "eye" },
-            { value: "edit", label: "Edit", icon: "edit" }
+            { value: "edit", label: "Blocks", icon: "edit" },
+            { value: "whole", label: "Whole", icon: "book" }
           ]} />
           <div style={{ width: 1, height: 24, background: "var(--rule)", margin: "0 6px" }} />
           <Btn variant="ghost" size="sm" icon="download" onClick={downloadDoc}>Word doc</Btn>
-          <Btn variant="ochre" size="sm" icon="share" onClick={onPublish}>Publish & share</Btn>
+          <Btn variant="ochre" size="sm" icon="share" onClick={publishEditedCase}>Publish & share</Btn>
         </div>
       </div>
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 280px", gap: 24 }}>
         <div className="doc" style={{ padding: "56px 72px 64px" }}>
+          {mode === "whole" ? (
+            <div className="flex col gap-4">
+              <Field label="Title">
+                <input className="input" value={wholeTitle} onChange={e => setWholeTitle(e.target.value)} onBlur={persistEdits} />
+              </Field>
+              <Field label="Subtitle">
+                <input className="input" value={wholeSubtitle} onChange={e => setWholeSubtitle(e.target.value)} onBlur={persistEdits} />
+              </Field>
+              <Field label="Case text">
+                <textarea
+                  className="textarea serif"
+                  rows={28}
+                  value={wholeCaseText}
+                  onChange={e => setWholeCaseText(e.target.value)}
+                  onBlur={persistEdits}
+                  style={{ fontSize: 15, lineHeight: 1.65, minHeight: 620 }}
+                />
+              </Field>
+            </div>
+          ) : (
+          <>
           <div className="eyebrow" style={{ marginBottom: 12 }}>{c.course}  -  {c.subject}</div>
-          <h1 className="serif" style={{ fontSize: 34, fontWeight: 500, margin: "0 0 10px", letterSpacing: "-0.015em", lineHeight: 1.15, outline: "none" }}
-            contentEditable={mode === "edit"} suppressContentEditableWarning>
+          <h1 ref={titleRef} className="serif" style={{ fontSize: 34, fontWeight: 500, margin: "0 0 10px", letterSpacing: "-0.015em", lineHeight: 1.15, outline: "none" }}
+            contentEditable={mode === "edit"} suppressContentEditableWarning onBlur={persistEdits}>
             {c.title}
           </h1>
-          <p className="serif" style={{ fontSize: 17, color: "var(--ink-2)", fontStyle: "italic", margin: "0 0 24px", lineHeight: 1.4 }}>
+          <p ref={subtitleRef} className="serif" style={{ fontSize: 17, color: "var(--ink-2)", fontStyle: "italic", margin: "0 0 24px", lineHeight: 1.4, outline: "none" }}
+            contentEditable={mode === "edit"} suppressContentEditableWarning onBlur={persistEdits}>
             {c.subtitle}
           </p>
           <div className="flex items-center gap-3" style={{ marginBottom: 28 }}>
@@ -347,10 +506,10 @@ const CasePreview = ({ onPublish, onBack, caseData }) => {
 
           {c.sections.map((s, i) => (
             <section key={i} style={{ marginBottom: 22 }}>
-              <h2 className="serif" style={{ fontSize: 18, fontWeight: 600, margin: "0 0 8px", color: "var(--ink)" }}
-                contentEditable={mode === "edit"} suppressContentEditableWarning>{s.heading}</h2>
-              <p className="serif" style={{ fontSize: 15, lineHeight: 1.65, color: "var(--ink-2)", margin: 0, textWrap: "pretty" }}
-                contentEditable={mode === "edit"} suppressContentEditableWarning>
+              <h2 ref={el => sectionHeadingRefs.current[i] = el} className="serif" style={{ fontSize: 18, fontWeight: 600, margin: "0 0 8px", color: "var(--ink)", outline: "none" }}
+                contentEditable={mode === "edit"} suppressContentEditableWarning onBlur={persistEdits}>{s.heading}</h2>
+              <p ref={el => sectionBodyRefs.current[i] = el} className="serif" style={{ fontSize: 15, lineHeight: 1.65, color: "var(--ink-2)", margin: 0, textWrap: "pretty", outline: "none" }}
+                contentEditable={mode === "edit"} suppressContentEditableWarning onBlur={persistEdits}>
                 {s.body}
               </p>
             </section>
@@ -367,6 +526,8 @@ const CasePreview = ({ onPublish, onBack, caseData }) => {
               </div>
             ))}
           </div>
+          </>
+          )}
         </div>
 
         <div className="flex col gap-4" style={{ position: "sticky", top: 24, alignSelf: "flex-start" }}>
@@ -411,12 +572,81 @@ const CasePreview = ({ onPublish, onBack, caseData }) => {
 };
 
 // ===== LIVE CONTROL =====
-const LiveControl = ({ sessionState, dispatch, caseData }) => {
+const LiveControl = ({ sessionState, dispatch, caseData, sessionId, liveSession }) => {
   const { questions, attendance, results, activeQuestionId, answers } = sessionState;
   const [tab, setTab] = useStateF("questions");
   const [composeOpen, setComposeOpen] = useStateF(false);
+  const [qrOpen, setQrOpen] = useStateF(false);
 
   const c = caseData;
+
+  // Faculty joins the session room when live.
+  // The socket is created asynchronously in app.jsx, so we must
+  // wait for it to exist AND be connected before emitting join_session.
+  useEffectF(() => {
+    if (!sessionId) return;
+
+    window.__currentSessionId = sessionId;
+
+    const doJoin = (sock) => {
+      console.log("[faculty] Joining session room:", sessionId);
+      sock.emit("join_session", {
+        session_id: sessionId,
+        user_id: "faculty_" + Math.random().toString(36).substr(2, 9),
+        name: "Instructor",
+        role: "teacher"
+      }, (ack) => {
+        if (!ack || ack.ok === false) {
+          console.warn("[faculty] join_session failed", ack);
+          return;
+        }
+        console.log("[faculty] join_session ack", ack);
+      });
+      // Fetch initial session state via REST as backup
+      fetch(`/api/sessions/${sessionId}`)
+        .then(res => {
+          if (!res.ok) throw new Error(`session_not_found:${res.status}`);
+          return res.json();
+        })
+        .then(data => {
+          if (data.session) {
+            console.log("[faculty] Initial session snapshot:", data.session);
+            dispatch({ type: "setSessionSnapshot", session: data.session });
+          }
+        })
+        .catch(err => console.error("[faculty] Fetch session error:", err));
+    };
+
+    const tryJoin = () => {
+      const sock = window.socket;
+      if (!sock) return false;
+      if (sock.connected) {
+        doJoin(sock);
+      } else {
+        console.log("[faculty] Socket not yet connected, waiting for connect event...");
+        if (sock.disconnected) sock.connect();
+        sock.once("connect", () => doJoin(sock));
+      }
+      return true;
+    };
+
+    if (!tryJoin()) {
+      // Socket not yet created — poll until it is
+      const interval = setInterval(() => {
+        if (tryJoin()) clearInterval(interval);
+      }, 100);
+      const timeout = setTimeout(() => clearInterval(interval), 10000);
+      return () => { clearInterval(interval); clearTimeout(timeout); };
+    }
+  }, [sessionId, dispatch]);
+
+  const endSession = () => {
+    if (!sessionId) {
+      console.warn("No sessionId available for teacher_end_session");
+      return;
+    }
+    window.socket?.emit("teacher_end_session", { session_id: sessionId });
+  };
 
   return (
     <div style={{ display: "grid", gridTemplateColumns: "1fr 320px", height: "100%", minHeight: 0 }}>
@@ -425,14 +655,14 @@ const LiveControl = ({ sessionState, dispatch, caseData }) => {
           <div>
             <div className="flex items-center gap-2" style={{ marginBottom: 4 }}>
               <span className="live-dot" />
-              <span className="mono text-xs" style={{ color: "var(--terra)", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 600 }}>Live  -  14:23</span>
-              <Chip>Room #HL-621</Chip>
+              <span className="mono text-xs" style={{ color: "var(--terra)", letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 600 }}>Live</span>
+              <Chip>Room #{formatRoomCode(sessionId)}</Chip>
             </div>
             <h1 className="serif" style={{ fontSize: 24, margin: 0, fontWeight: 500, letterSpacing: "-0.01em" }}>{c.title}</h1>
           </div>
           <div className="flex items-center gap-2">
-            <Btn variant="ghost" size="sm" icon="qr">Show QR</Btn>
-            <Btn variant="ghost" size="sm" icon="x">End session</Btn>
+            <Btn variant="ghost" size="sm" icon="qr" onClick={() => setQrOpen(true)}>Show QR</Btn>
+            <Btn variant="ghost" size="sm" icon="x" onClick={endSession}>End session</Btn>
           </div>
         </div>
 
@@ -455,7 +685,7 @@ const LiveControl = ({ sessionState, dispatch, caseData }) => {
 
             <div className="flex col gap-3">
               {questions.map(q => (
-                <QuestionCard key={q.id} q={q} dispatch={dispatch} answers={answers[q.id] || []} results={results[q.id]} attendance={attendance} activeQuestionId={activeQuestionId} />
+                <QuestionCard key={q.id} q={q} dispatch={dispatch} answers={answers[q.id] || []} results={results[q.id]} attendance={attendance} activeQuestionId={activeQuestionId} sessionId={sessionId} />
               ))}
               {composeOpen && (
                 <ComposeQuestion onCancel={() => setComposeOpen(false)} onAdd={(nq) => { dispatch({ type: "addQuestion", q: nq }); setComposeOpen(false); }} />
@@ -464,7 +694,7 @@ const LiveControl = ({ sessionState, dispatch, caseData }) => {
           </div>
         )}
 
-        {tab === "roster" && <RosterView attendance={attendance} answers={answers} questions={questions} />}
+        {tab === "roster" && <RosterView sessionState={sessionState} answers={answers} questions={questions} />}
         {tab === "case" && (
           <div style={{ padding: "20px 0", maxWidth: 720 }}>
             <div className="doc" style={{ padding: "40px 56px" }}>
@@ -482,15 +712,54 @@ const LiveControl = ({ sessionState, dispatch, caseData }) => {
       </div>
 
       <ActivityRail attendance={attendance} questions={questions} answers={answers} />
+      {qrOpen && (
+        <JoinQrModal
+          liveSession={liveSession}
+          onClose={() => setQrOpen(false)}
+        />
+      )}
     </div>
   );
 };
 
-const QuestionCard = ({ q, dispatch, answers, results, attendance, activeQuestionId }) => {
+const QuestionCard = ({ q, dispatch, answers, results, attendance, activeQuestionId, sessionId }) => {
   const respCount = answers.length;
   const pct = Math.round((respCount / attendance) * 100);
   const isLive = q.status === "live";
   const isRevealed = q.status === "revealed";
+
+  const pushLive = () => {
+    if (!sessionId) {
+      console.warn("No sessionId available for teacher_new_question");
+      return;
+    }
+    const payload = {
+      session_id: sessionId,
+      question_id: q.id,
+      kind: q.kind,
+      prompt: q.prompt,
+      options: q.options || [],
+      multi_select: !!q.multi
+    };
+    window.socket?.emit("teacher_new_question", payload);
+    dispatch({ type: "pushLive", id: q.id });
+  };
+
+  const releaseAnswers = () => {
+    if (!sessionId) {
+      console.warn("No sessionId available for teacher_reveal_results");
+      return;
+    }
+    window.socket?.emit("teacher_lock_question", {
+      session_id: sessionId,
+      question_id: q.id
+    });
+    window.socket?.emit("teacher_reveal_results", {
+      session_id: sessionId,
+      question_id: q.id
+    });
+    dispatch({ type: "reveal", id: q.id });
+  };
 
   return (
     <div className="card" style={{ padding: 0, overflow: "hidden", borderColor: isLive ? "var(--ochre)" : "var(--rule)" }}>
@@ -505,12 +774,12 @@ const QuestionCard = ({ q, dispatch, answers, results, attendance, activeQuestio
         </div>
         <div className="flex items-center gap-2">
           {!isLive && !isRevealed && q.status === "draft" && (
-            <Btn size="sm" variant="ochre" icon="bolt" onClick={() => dispatch({ type: "pushLive", id: q.id })}>Push live</Btn>
+            <Btn size="sm" variant="ochre" icon="bolt" onClick={pushLive}>Push live</Btn>
           )}
           {isLive && (
             <>
               <span className="mono text-xs dim">{respCount} / {attendance}</span>
-              <Btn size="sm" variant="sage" icon="eye" onClick={() => dispatch({ type: "reveal", id: q.id })}>Release answers</Btn>
+              <Btn size="sm" variant="sage" icon="eye" onClick={releaseAnswers}>Release answers</Btn>
             </>
           )}
           {isRevealed && <Btn size="sm" variant="ghost">View</Btn>}
@@ -624,22 +893,77 @@ const ComposeQuestion = ({ onCancel, onAdd }) => {
   );
 };
 
-const RosterView = ({ attendance, answers, questions }) => (
-  <div style={{ padding: "20px 0" }}>
-    <div className="mono text-xs dim" style={{ marginBottom: 14 }}>{attendance} students joined  -  sync'd live</div>
-    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 10 }}>
-      {window.SEED_ROSTER.slice(0, attendance).map(s => (
-        <div key={s.id} className="card" style={{ padding: 10, display: "flex", alignItems: "center", gap: 10 }}>
-          <Avatar initials={s.avatar} color={s.color} size={28} online />
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>{s.name}</div>
-            <div className="mono dim" style={{ fontSize: 10 }}>Joined</div>
+const RosterView = ({ sessionState, answers, questions }) => {
+  const participants = sessionState.participants || [];
+  const studentParticipants = participants.filter(p => (p.role || "").toLowerCase() === "student");
+  const attendance = sessionState.attendance || studentParticipants.length;
+  const [selectedId, setSelectedId] = useStateF("");
+
+  const selected = participants.find(p => p.user_id === selectedId) || null;
+  const answerList = (questions || []).map(q => {
+    const entry = (answers[q.id] || []).find(a => a.studentId === selectedId);
+    if (!entry) return { q, display: "No response" };
+    if (q.kind === "poll") {
+      const labels = (entry.choices || []).map(cid => (q.options || []).find(o => o.id === cid)?.label || cid);
+      return { q, display: labels.join(", ") || "No response" };
+    }
+    return { q, display: entry.text || "No response" };
+  });
+
+  return (
+    <div style={{ padding: "20px 0" }}>
+      <div className="mono text-xs dim" style={{ marginBottom: 14 }}>{attendance} students joined - sync'd live</div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 10 }}>
+        {studentParticipants.map(p => (
+          <button
+            key={p.user_id}
+            onClick={() => setSelectedId(p.user_id)}
+            className="card"
+            style={{
+              padding: 10,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              cursor: "pointer",
+              textAlign: "left",
+              borderColor: selectedId === p.user_id ? "var(--ink)" : "var(--rule)",
+              background: selectedId === p.user_id ? "var(--paper-2)" : "var(--paper)"
+            }}
+          >
+            <Avatar initials={p.name.slice(0, 2).toUpperCase()} size={28} online />
+            <div>
+              <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div>
+              <div className="mono dim" style={{ fontSize: 10 }}>{p.role}</div>
+            </div>
+          </button>
+        ))}
+        {studentParticipants.length === 0 && (
+          <div className="mono dim text-xs" style={{ padding: "20px 0" }}>Waiting for students to join...</div>
+        )}
+      </div>
+
+      {selected && (
+        <div className="card" style={{ padding: 14, marginTop: 16 }}>
+          <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
+            <div className="eyebrow">Answers</div>
+            <div className="mono text-xs dim">{selected.name}</div>
+          </div>
+          <div className="flex col gap-2">
+            {answerList.map(({ q, display }) => (
+              <div key={q.id} style={{ padding: "10px 12px", border: "1px solid var(--rule)", borderRadius: 4, background: "var(--paper)" }}>
+                <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{q.prompt}</div>
+                <div className="mono dim" style={{ fontSize: 11 }}>{display}</div>
+              </div>
+            ))}
+            {answerList.length === 0 && (
+              <div className="mono dim text-xs">No questions yet.</div>
+            )}
           </div>
         </div>
-      ))}
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 const ActivityRail = ({ attendance, questions, answers }) => (
   <div style={{ borderLeft: "1px solid var(--rule)", background: "var(--paper-2)", padding: "18px 16px", overflow: "auto" }}>
@@ -666,48 +990,352 @@ const ActivityItem = ({ icon, color, text, time }) => (
   </div>
 );
 
+const SummaryDashboard = ({ sessionState }) => {
+  const { participants = [], questions = [], answers = {}, results = {}, attendance = 0 } = sessionState;
+  const studentParticipants = participants.filter(p => (p.role || "").toLowerCase() === "student");
+  const studentCount = attendance || studentParticipants.length;
+  const [selectedId, setSelectedId] = useStateF("");
+  const selected = studentParticipants.find(p => p.user_id === selectedId) || null;
+  const responseRate = (qid) => {
+    const count = (answers[qid] || []).length;
+    if (!studentCount) return 0;
+    return Math.round((count / studentCount) * 100);
+  };
+
+  return (
+    <div style={{ padding: "26px 28px 60px" }}>
+      <div style={{ marginBottom: 18 }}>
+        <div className="eyebrow">Session summary</div>
+        <h2 className="serif" style={{ fontSize: 24, margin: "6px 0 0", fontWeight: 600 }}>Class dashboard</h2>
+        <div className="mono dim text-xs" style={{ marginTop: 6 }}>{studentCount} students - {questions.length} questions</div>
+      </div>
+
+      <div className="card" style={{ padding: 16, marginBottom: 18 }}>
+        <div className="eyebrow" style={{ marginBottom: 8 }}>Students</div>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 10 }}>
+          {studentParticipants.map(p => (
+            <button
+              key={p.user_id}
+              onClick={() => setSelectedId(p.user_id)}
+              className="card"
+              style={{
+                padding: 10,
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                cursor: "pointer",
+                textAlign: "left",
+                borderColor: selectedId === p.user_id ? "var(--ink)" : "var(--rule)",
+                background: selectedId === p.user_id ? "var(--paper-2)" : "var(--paper)"
+              }}
+            >
+              <Avatar initials={p.name.slice(0, 2).toUpperCase()} size={28} online />
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{p.name}</div>
+                <div className="mono dim" style={{ fontSize: 10 }}>{p.role}</div>
+              </div>
+            </button>
+          ))}
+          {studentParticipants.length === 0 && (
+            <div className="mono dim text-xs" style={{ padding: "10px 0" }}>No students joined.</div>
+          )}
+        </div>
+      </div>
+
+      {selected && (
+        <div className="card" style={{ padding: 16, marginBottom: 18 }}>
+          <div className="flex items-center justify-between" style={{ marginBottom: 10 }}>
+            <div className="eyebrow">Student answers</div>
+            <div className="mono text-xs dim">{selected.name}</div>
+          </div>
+          <div className="flex col gap-2">
+            {questions.map(q => {
+              const entry = (answers[q.id] || []).find(a => a.studentId === selected.user_id);
+              let display = "No response";
+              if (entry) {
+                if (q.kind === "poll") {
+                  const labels = (entry.choices || []).map(cid => (q.options || []).find(o => o.id === cid)?.label || cid);
+                  display = labels.join(", ") || "No response";
+                } else {
+                  display = entry.text || "No response";
+                }
+              }
+              return (
+                <div key={q.id} style={{ padding: "10px 12px", border: "1px solid var(--rule)", borderRadius: 4, background: "var(--paper)" }}>
+                  <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 4 }}>{q.prompt}</div>
+                  <div className="mono dim" style={{ fontSize: 11 }}>{display}</div>
+                </div>
+              );
+            })}
+            {questions.length === 0 && (
+              <div className="mono dim text-xs">No questions were asked.</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      <div className="card" style={{ padding: 16 }}>
+        <div className="eyebrow" style={{ marginBottom: 10 }}>Questions and results</div>
+        <div className="flex col gap-3">
+          {questions.map(q => (
+            <div key={q.id} style={{ padding: "12px 14px", border: "1px solid var(--rule)", borderRadius: 4, background: "var(--paper)" }}>
+              <div className="flex items-center justify-between" style={{ marginBottom: 8 }}>
+                <div style={{ fontSize: 13, fontWeight: 600 }}>{q.prompt}</div>
+                <div className="mono dim" style={{ fontSize: 10 }}>{responseRate(q.id)}% responded</div>
+              </div>
+              {q.kind === "poll" ? (
+                <div className="flex col gap-2">
+                  {q.options.map(o => (
+                    <div key={o.id} className="flex items-center justify-between" style={{ padding: "8px 10px", border: "1px solid var(--rule)", borderRadius: 4, background: "var(--paper)" }}>
+                      <div className="flex items-center gap-3">
+                        <span className="mono text-xs">{o.id.toUpperCase()}</span>
+                        <span style={{ fontSize: 12 }}>{o.label}</span>
+                      </div>
+                      <div className="mono text-xs dim">{(results[q.id] || {})[o.id] || 0} votes</div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex col gap-2">
+                  {(answers[q.id] || []).slice(0, 5).map((a, i) => (
+                    <div key={i} style={{ padding: "8px 10px", background: "var(--paper-2)", borderRadius: 3, border: "1px solid var(--rule)" }}>
+                      <div className="mono dim" style={{ fontSize: 10, marginBottom: 4 }}>{a.studentId}</div>
+                      <div style={{ fontSize: 12, color: "var(--ink-2)", fontStyle: "italic" }}>
+                        "{a.text}"
+                      </div>
+                    </div>
+                  ))}
+                  {(answers[q.id] || []).length === 0 && (
+                    <div className="mono dim text-xs">No responses submitted.</div>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+          {questions.length === 0 && (
+            <div className="mono dim text-xs">No questions were asked.</div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 // ===== FACULTY ROOT =====
-const FacultyView = ({ stage, setStage, draft, setDraft, sessionState, dispatch, onGenerateCase, generateError, caseData, onOpenDraft, generateReady, generateLogs }) => {
+const FacultyView = ({ stage, setStage, draft, setDraft, sessionState, dispatch, onGenerateCase, generateError, caseData, setCaseData, onOpenDraft, onNewLiveSession, generateReady, generateLogs }) => {
+  const [liveSession, setLiveSession] = useStateF({ sessionId: "", joinUrl: "", qrUrl: "", loading: false, error: null });
+
+  const createLiveSession = async ({ forceNew = false, caseOverride = null } = {}) => {
+    if (!forceNew && liveSession.sessionId) return liveSession.sessionId;
+    if (liveSession.loading) return null;
+    setLiveSession(prev => forceNew
+      ? { sessionId: "", joinUrl: "", qrUrl: "", loading: true, error: null }
+      : { ...prev, loading: true, error: null }
+    );
+    const publishCase = caseOverride || caseData;
+    try {
+      const res = await fetch("/api/live/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: publishCase.title || "Live session",
+          teacher_name: publishCase.instructor || "Instructor",
+          case_doc: publishCase,
+          frontend_base_url: window.location.origin
+        })
+      });
+      if (!res.ok) throw new Error(`Failed to create session: ${res.status}`);
+      const data = await res.json();
+      setLiveSession({
+        sessionId: data.session_id,
+        joinUrl: data.join_url,
+        qrUrl: `https://quickchart.io/qr?text=${encodeURIComponent(data.join_url)}&size=220`,
+        loading: false,
+        error: null
+      });
+      return data.session_id;
+    } catch (err) {
+      setLiveSession(prev => ({ ...prev, loading: false, error: err.message || "Unable to fetch join link" }));
+      return null;
+    }
+  };
+
+  const handlePublish = async (editedCase = null) => {
+    if (editedCase) setCaseData?.(editedCase);
+    onNewLiveSession?.();
+    const sessionId = await createLiveSession({ forceNew: true, caseOverride: editedCase });
+    if (sessionId) setStage("share");
+  };
+
+  const handleStart = async () => {
+    const sessionId = await createLiveSession();
+    if (sessionId) {
+      setStage("live");
+    }
+  };
+
   if (stage === "create") return <CreateCase draft={draft} setDraft={setDraft} onGenerate={onGenerateCase} error={generateError} />;
   if (stage === "generating") return <Generating draft={draft} onDone={onOpenDraft} isReady={generateReady} logs={generateLogs} />;
-  if (stage === "preview") return <CasePreview caseData={caseData} onPublish={() => setStage("share")} onBack={() => setStage("create")} />;
-  if (stage === "share") return <ShareScreen onStart={() => setStage("live")} onBack={() => setStage("preview")} />;
-  if (stage === "live") return <LiveControl caseData={caseData} sessionState={sessionState} dispatch={dispatch} />;
+  if (stage === "preview") return <CasePreview caseData={caseData} onUpdateCase={setCaseData} onPublish={handlePublish} onBack={() => setStage("create")} />;
+  if (stage === "share") return <ShareScreen liveSession={liveSession} onStart={handleStart} onBack={() => setStage("preview")} />;
+  if (stage === "live") return <LiveControl caseData={caseData} sessionState={sessionState} dispatch={dispatch} sessionId={liveSession.sessionId} liveSession={liveSession} />;
+  if (stage === "summary") return <SummaryDashboard sessionState={sessionState} />;
   return null;
 };
 
-const ShareScreen = ({ onStart, onBack }) => (
-  <div style={{ padding: "36px 36px 80px", maxWidth: 920, margin: "0 auto" }}>
-    <button onClick={onBack} className="btn ghost sm"><Icon name="chevL" size={12} /> Back</button>
-    <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 320px", gap: 28 }}>
-      <div>
-        <h1 className="serif" style={{ fontSize: 30, margin: "0 0 10px" }}>Share your case</h1>
-        <p style={{ color: "var(--ink-3)", maxWidth: 520, lineHeight: 1.6 }}>
-          Students join instantly with a QR code. You control when questions go live and when results are released.
-        </p>
-        <div className="card" style={{ padding: 16, marginTop: 20 }}>
+const JoinQrModal = ({ liveSession, onClose }) => {
+  const { joinUrl, qrUrl, sessionId } = liveSession || {};
+  const copyLink = async () => {
+    if (!joinUrl) return;
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      alert("Join link copied");
+    } catch (e) {
+      alert("Could not copy link");
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 200,
+        background: "rgba(22, 19, 14, 0.42)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 24
+      }}
+    >
+      <div
+        className="card"
+        onClick={e => e.stopPropagation()}
+        style={{ width: 420, maxWidth: "100%", padding: 20, background: "var(--paper)", boxShadow: "var(--shadow-lg)" }}
+      >
+        <div className="flex items-center justify-between" style={{ marginBottom: 14 }}>
+          <div>
+            <div className="eyebrow" style={{ marginBottom: 4 }}>QR join</div>
+            <div className="serif" style={{ fontSize: 22, fontWeight: 500 }}>Room #{formatRoomCode(sessionId)}</div>
+          </div>
+          <button onClick={onClose} className="btn ghost sm" style={{ padding: 7 }}>
+            <Icon name="x" size={12} />
+          </button>
+        </div>
+
+        <div style={{ textAlign: "center", padding: "10px 0 16px" }}>
+          {qrUrl ? (
+            <a href={joinUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+              <img
+                src={qrUrl}
+                alt="Session QR Code"
+                style={{ width: 220, height: 220, borderRadius: 8, border: "1px solid var(--rule)" }}
+              />
+            </a>
+          ) : (
+            <div className="mono dim" style={{ fontSize: 11, padding: "30px 0" }}>
+              QR not available for this room
+            </div>
+          )}
+          <div className="mono dim" style={{ fontSize: 10, marginTop: 10 }}>
+            Scan from phone or click QR to open join link
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 12, background: "var(--paper-2)" }}>
           <div className="eyebrow" style={{ marginBottom: 8 }}>Join URL</div>
           <div className="flex items-center gap-2">
-            <input className="input" value="livecase.ai/room/HL-621" readOnly />
-            <Btn variant="ghost" size="sm" icon="link">Copy</Btn>
+            <input className="input" value={joinUrl || "No join link available"} readOnly />
+            <Btn variant="ghost" size="sm" icon="link" onClick={copyLink} disabled={!joinUrl}>Copy</Btn>
           </div>
         </div>
-        <div className="card" style={{ padding: 16, marginTop: 14 }}>
-          <div className="eyebrow" style={{ marginBottom: 8 }}>Start session</div>
-          <div className="flex items-center justify-between">
-            <div className="mono dim text-xs">Room opens when you start.</div>
-            <Btn variant="ochre" icon="bolt" onClick={onStart}>Go live</Btn>
-          </div>
-        </div>
-      </div>
-      <div className="card" style={{ padding: 18, textAlign: "center" }}>
-        <div className="eyebrow" style={{ marginBottom: 10 }}>QR join</div>
-        <QR label="HL-621" />
-        <div className="mono dim" style={{ fontSize: 10, marginTop: 10 }}>Scan to join in 5 seconds</div>
       </div>
     </div>
-  </div>
-);
+  );
+};
+
+const ShareScreen = ({ onStart, onBack, liveSession }) => {
+  const { sessionId, joinUrl, qrUrl, loading, error } = liveSession;
+  const copyLink = async () => {
+    if (!joinUrl) return;
+    try {
+      await navigator.clipboard.writeText(joinUrl);
+      alert("Join link copied");
+    } catch (e) {
+      alert("Could not copy link");
+    }
+  };
+
+  return (
+    <div style={{ padding: "36px 36px 80px", maxWidth: 920, margin: "0 auto" }}>
+      <button onClick={onBack} className="btn ghost sm">
+        <Icon name="chevL" size={12} /> Back
+      </button>
+
+      <div style={{ marginTop: 20, display: "grid", gridTemplateColumns: "1fr 320px", gap: 28 }}>
+        <div>
+          <h1 className="serif" style={{ fontSize: 30, margin: "0 0 10px" }}>Share your case</h1>
+          <p style={{ color: "var(--ink-3)", maxWidth: 520, lineHeight: 1.6 }}>
+            Students join instantly with a QR code. You control when questions go live and when results are released.
+          </p>
+
+          <div className="card" style={{ padding: 16, marginTop: 20 }}>
+            <div className="eyebrow" style={{ marginBottom: 8 }}>Join URL</div>
+            <div className="flex items-center gap-2">
+              <input className="input" value={loading ? "Generating join link..." : (joinUrl || "No join link yet")} readOnly />
+              <Btn variant="ghost" size="sm" icon="link" onClick={copyLink} disabled={!joinUrl}>Copy</Btn>
+            </div>
+            {error && <div className="mono dim" style={{ fontSize: 11, marginTop: 8, color: "var(--terra)" }}>{error}</div>}
+          </div>
+
+          <div className="card" style={{ padding: 16, marginTop: 14 }}>
+            <div className="eyebrow" style={{ marginBottom: 8 }}>Start session</div>
+            <div className="flex items-center justify-between">
+              <div className="mono dim text-xs">Room opens when you start.</div>
+              <Btn variant="ochre" icon="bolt" onClick={onStart} disabled={!sessionId || loading}>Go live</Btn>
+            </div>
+          </div>
+        </div>
+
+        <div className="card" style={{ padding: 18, textAlign: "center" }}>
+          <div className="eyebrow" style={{ marginBottom: 10 }}>QR join</div>
+
+          {qrUrl ? (
+            <a href={joinUrl} target="_blank" rel="noreferrer" style={{ textDecoration: "none", color: "inherit" }}>
+              <img
+                src={qrUrl}
+                alt="Session QR Code"
+                style={{ width: 220, height: 220, borderRadius: 8, border: "1px solid var(--rule)" }}
+              />
+            </a>
+          ) : (
+            <div className="mono dim" style={{ fontSize: 11, padding: "30px 0" }}>
+              QR will appear after publish
+            </div>
+          )}
+
+          <div className="mono dim" style={{ fontSize: 10, marginTop: 10 }}>
+            Scan from phone or click QR to open join link
+          </div>
+
+          {joinUrl && (
+            <div style={{ marginTop: 12 }}>
+              <a
+                href={joinUrl}
+                target="_blank"
+                rel="noreferrer"
+                style={{ fontSize: 12, color: "var(--ochre-ink)", wordBreak: "break-all" }}
+              >
+                {joinUrl}
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 Object.assign(window, { FacultyView });
 

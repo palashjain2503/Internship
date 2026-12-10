@@ -3,6 +3,7 @@ import json
 import os
 import re
 from itertools import cycle
+from weakref import WeakKeyDictionary
 from threading import Lock
 from io import BytesIO
 from datetime import datetime
@@ -30,21 +31,34 @@ def _env_first(*names: str) -> str | None:
     return None
 
 
-_summary_keys = [
-    _env_first("GROQ_API_KEY1", "KEY1"),
-    _env_first("GROQ_API_KEY2", "KEY2"),
-]
-_core_keys = [
-    _env_first("GROQ_API_KEY", "KEY"),
-    _env_first("GROQ_API_KEY3", "KEY3"),
-]
+def _collect_keys() -> List[str]:
+    names = [
+        "GROQ_API_KEY",
+        "GROQ_API_KEY1",
+        "GROQ_API_KEY2",
+        "GROQ_API_KEY3",
+        "GROQ_API_KEY4",
+        "KEY",
+        "KEY1",
+        "KEY2",
+        "KEY3",
+        "KEY4",
+    ]
+    seen = set()
+    keys: List[str] = []
+    for name in names:
+        value = os.getenv(name)
+        if value and value not in seen:
+            keys.append(value)
+            seen.add(value)
+    return keys
 
-_summary_keys = [k for k in _summary_keys if k]
-_core_keys = [k for k in _core_keys if k]
 
+_all_keys = _collect_keys()
 _fallback_key = _env_first("GROQ_API_KEY", "KEY")
-_summary_key_cycle = cycle(_summary_keys or [_fallback_key])
-_core_key_cycle = cycle(_core_keys or [_fallback_key])
+_key_cycle = cycle(_all_keys or [_fallback_key])
+_summary_key_cycle = _key_cycle
+_core_key_cycle = _key_cycle
 _summary_key_lock = Lock()
 _core_key_lock = Lock()
 
@@ -58,7 +72,7 @@ def _get_llm(api_key_override: str | None = None, model_override: str | None = N
         api_key=api_key,
         model=model_override or DEFAULT_MODEL,
         temperature=0.3,
-        max_tokens=5000  # 🔥 VERY IMPORTANT
+        max_tokens=2200
     )
 
 
@@ -77,19 +91,59 @@ def _get_core_llm() -> ChatGroq:
     return _get_llm(api_key_override=api_key)
 
 
-_summary_semaphore = asyncio.Semaphore(2)
-_draft_semaphore = asyncio.Semaphore(2)
+_loop_semaphores = WeakKeyDictionary()
 
 
-async def _ainvoke_limited(llm: ChatGroq, messages: List[Dict[str, str]], semaphore: asyncio.Semaphore, retries: int = 1) -> str:
+def _get_loop_semaphore(name: str, limit: int) -> asyncio.Semaphore:
+    loop = asyncio.get_running_loop()
+    if loop not in _loop_semaphores:
+        _loop_semaphores[loop] = {}
+    if name not in _loop_semaphores[loop]:
+        _loop_semaphores[loop][name] = asyncio.Semaphore(limit)
+    return _loop_semaphores[loop][name]
+
+
+def _summary_semaphore() -> asyncio.Semaphore:
+    return _get_loop_semaphore("summary", 2)
+
+
+def _draft_semaphore() -> asyncio.Semaphore:
+    return _get_loop_semaphore("draft", 2)
+
+
+async def _ainvoke_limited(
+    llm: ChatGroq,
+    messages: List[Dict[str, str]],
+    semaphore: asyncio.Semaphore,
+    retries: int = 1,
+    llm_factory=None,
+) -> str:
     async with semaphore:
         try:
             return (await llm.ainvoke(messages)).content
         except Exception as exc:
-            if retries > 0 and "rate_limit" in str(exc).lower():
+            if retries > 0 and _rate_limited(exc):
                 await asyncio.sleep(9)
+                if llm_factory:
+                    llm = llm_factory()
                 return (await llm.ainvoke(messages)).content
             raise
+
+
+def _rate_limited(exc: Exception) -> bool:
+    return "rate_limit" in str(exc).lower() or "rate limit" in str(exc).lower()
+
+
+def _invoke_with_rotation(llm_factory, messages: List[Dict[str, str]], retries: int = 1) -> str:
+    llm = llm_factory()
+    try:
+        return llm.invoke(messages).content
+    except Exception as exc:
+        if retries > 0 and _rate_limited(exc):
+            time.sleep(9)
+            llm = llm_factory()
+            return llm.invoke(messages).content
+        raise
 
 
 def _safe_json(text: str, fallback: Dict[str, Any]) -> Dict[str, Any]:
@@ -192,37 +246,41 @@ async def _force_json_case_async(llm: ChatGroq, prompt_text: str) -> Dict[str, A
 
 
 def _make_outline(llm: ChatGroq, draft: Dict[str, Any], brief: Dict[str, Any], insights: Dict[str, Any], target_words: int) -> Dict[str, Any]:
+    frameworks = draft.get("frameworks", []) or []
     prompt = {
         "role": "user",
         "content": (
             "Return ONLY valid JSON. No markdown, no prose.\n"
             "Create a case outline with section headings and target word counts.\n"
             f"TARGET_WORDS: {target_words}\n\n"
-            f"INPUTS: {json.dumps(draft)[:2600]}\n\n"
+            f"INPUTS: {json.dumps(draft)[:1900]}\n\n"
+            f"TEACHING_FRAMEWORKS_TO_USE: {json.dumps(frameworks)[:900]}\n\n"
             f"BRIEF: {json.dumps(brief)[:1800]}\n\n"
             f"INSIGHTS: {json.dumps(insights)[:1800]}\n\n"
             "JSON schema: { title, subtitle, industry, sections: [{heading, target_words}] }"
         ),
     }
-    raw = llm.invoke([prompt]).content
+    raw = _invoke_with_rotation(_get_core_llm, [prompt])
     outline = _safe_json(raw, {})
     return outline if outline.get("sections") else _force_json_case(llm, prompt["content"])
 
 
 async def _make_outline_async(llm: ChatGroq, draft: Dict[str, Any], brief: Dict[str, Any], insights: Dict[str, Any], target_words: int) -> Dict[str, Any]:
+    frameworks = draft.get("frameworks", []) or []
     prompt = {
         "role": "user",
         "content": (
             "Return ONLY valid JSON. No markdown, no prose.\n"
             "Create a case outline with section headings and target word counts.\n"
             f"TARGET_WORDS: {target_words}\n\n"
-            f"INPUTS: {json.dumps(draft)[:2600]}\n\n"
+            f"INPUTS: {json.dumps(draft)[:1900]}\n\n"
+            f"TEACHING_FRAMEWORKS_TO_USE: {json.dumps(frameworks)[:900]}\n\n"
             f"BRIEF: {json.dumps(brief)[:1800]}\n\n"
             f"INSIGHTS: {json.dumps(insights)[:1800]}\n\n"
             "JSON schema: { title, subtitle, industry, sections: [{heading, target_words}] }"
         ),
     }
-    raw = await _ainvoke_limited(llm, [prompt], _draft_semaphore)
+    raw = await _ainvoke_limited(llm, [prompt], _draft_semaphore(), llm_factory=_get_core_llm)
     outline = _safe_json(raw, {})
     return outline if outline.get("sections") else await _force_json_case_async(llm, prompt["content"])
 
@@ -236,7 +294,12 @@ async def _summarize_text(llm: ChatGroq, name: str, text: str) -> str:
         "Extract key facts, figures, and strategic dilemmas. Keep it under 200 words.\n\n"
         f"CONTENT: {text[:4000]}"
     )
-    content = await _ainvoke_limited(llm, [{"role": "user", "content": prompt}], _summary_semaphore)
+    content = await _ainvoke_limited(
+        llm,
+        [{"role": "user", "content": prompt}],
+        _summary_semaphore(),
+        llm_factory=_get_summary_llm,
+    )
     return content.strip()
 
 
@@ -299,14 +362,14 @@ def extract_source_insights(sources):
         "content": (
             "You are a business analyst.\n"
             "Extract useful insights from the following sources.\n\n"
-            f"{json.dumps(sources)[:8000]}\n\n"
+            f"{json.dumps(sources)[:6000]}\n\n"
             "Return STRICT JSON:\n"
             "{ insights: [...], facts: [...], trends: [...] }"
         ),
     }
 
-    resp = llm.invoke([prompt])
-    return _safe_json(resp.content, {"insights": [], "facts": [], "trends": []})
+    content = _invoke_with_rotation(_get_core_llm, [prompt])
+    return _safe_json(content, {"insights": [], "facts": [], "trends": []})
 
 
 async def extract_source_insights_async(sources):
@@ -319,12 +382,12 @@ async def extract_source_insights_async(sources):
         "content": (
             "You are a business analyst.\n"
             "Extract useful insights from the following sources.\n\n"
-            f"{json.dumps(sources)[:8000]}\n\n"
+            f"{json.dumps(sources)[:6000]}\n\n"
             "Return STRICT JSON:\n"
             "{ insights: [...], facts: [...], trends: [...] }"
         ),
     }
-    content = await _ainvoke_limited(llm, [prompt], _draft_semaphore)
+    content = await _ainvoke_limited(llm, [prompt], _draft_semaphore(), llm_factory=_get_core_llm)
     return _safe_json(content, {"insights": [], "facts": [], "trends": []})
 
 
@@ -445,6 +508,7 @@ def build_case_graph() -> StateGraph:
         llm = _get_core_llm()
         draft = state.get("draft_prompt", state.get("draft", {}))
         insights = state.get("insights", {})
+        frameworks = draft.get("frameworks", []) or []
 
         if not _has_meaningful_input(draft) and not insights:
             logs = state.get("logs", [])
@@ -462,6 +526,9 @@ def build_case_graph() -> StateGraph:
                 "- If constraints are given, include them\n"
                 "- If a dilemma is given, make it the central decision\n\n"
                 f"USER INPUTS:\n{json.dumps(draft)[:1600]}\n\n"
+                f"TEACHING FRAMEWORKS TO USE:\n{json.dumps(frameworks)[:900]}\n\n"
+                "Use these frameworks as the main analytical lenses for the case design. "
+                "If a framework is custom text from the faculty, preserve its intent and weave it into the case.\n\n"
                 f"INSIGHTS:\n{json.dumps(insights)[:1600]}\n\n"
                 "Return JSON with keys: summary, industry, decision, stakeholders, constraints,"
                 " learning_objectives, risks, recommended_sections."
@@ -470,7 +537,7 @@ def build_case_graph() -> StateGraph:
 
         logs = state.get("logs", [])
         logs.append(f"analyze.prompt: {_preview(prompt['content'], 800)}")
-        content = await _ainvoke_limited(llm, [prompt], _draft_semaphore)
+        content = await _ainvoke_limited(llm, [prompt], _draft_semaphore())
         logs.append(f"analyze.raw: {_preview(content, 800)}")
         brief = _safe_json(content, {})
 
@@ -483,6 +550,7 @@ def build_case_graph() -> StateGraph:
         draft = state.get("draft_prompt", state.get("draft", {}))
         brief = state.get("brief", {})
         insights = state.get("insights", {})
+        frameworks = draft.get("frameworks", []) or []
 
         if not _has_meaningful_input(draft) and not brief and not insights:
             logs = state.get("logs", [])
@@ -491,6 +559,7 @@ def build_case_graph() -> StateGraph:
                 "title": "Untitled case",
                 "subtitle": "",
                 "industry": "",
+                "frameworks": frameworks,
                 "sections": [
                     {"heading": "Overview", "body": "Add inputs to generate a full case study."}
                 ]
@@ -524,18 +593,19 @@ def build_case_graph() -> StateGraph:
                 f"HEADING: {heading}\n"
                 f"TARGET_WORDS: {section_words}\n\n"
                 f"INPUTS: {json.dumps(draft)[:2000]}\n\n"
+                f"TEACHING_FRAMEWORKS_TO_USE: {json.dumps(frameworks)[:900]}\n\n"
+                "Subtly embed these frameworks as analytical tensions, facts, tradeoffs, or discussion hooks. "
+                "Do not ignore custom faculty-entered frameworks.\n\n"
                 f"BRIEF: {json.dumps(brief)[:1600]}\n\n"
                 f"INSIGHTS: {json.dumps(insights)[:1600]}\n\n"
                 "Return ONLY the section body text."
             )
-            body = await _ainvoke_limited(_get_core_llm(), [{"role": "user", "content": section_prompt}], _draft_semaphore)
-            if _word_count(body) < max(180, int(section_words * 0.6)):
-                expand = (
-                    "Expand the section to meet target length. Keep details consistent.\n"
-                    f"TARGET_WORDS: {section_words}\n\n"
-                    f"DRAFT: {body[:1400]}\n"
-                )
-                body = await _ainvoke_limited(_get_core_llm(), [{"role": "user", "content": expand}], _draft_semaphore)
+            body = await _ainvoke_limited(
+                _get_core_llm(),
+                [{"role": "user", "content": section_prompt}],
+                _draft_semaphore(),
+                llm_factory=_get_core_llm,
+            )
             return {
                 "heading": heading,
                 "body": body.strip(),
@@ -552,6 +622,7 @@ def build_case_graph() -> StateGraph:
             "title": outline.get("title") or draft.get("title") or "Untitled case",
             "subtitle": outline.get("subtitle") or draft.get("subtitle") or "",
             "industry": outline.get("industry") or brief.get("industry") or draft.get("subject") or "",
+            "frameworks": frameworks,
             "sections": [{"heading": s.get("heading"), "body": s.get("body")} for s in sections]
         }
 

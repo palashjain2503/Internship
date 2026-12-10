@@ -34,8 +34,11 @@ const normalizeCaseDoc = (caseDoc, fallback = {}) => ({
 });
 
 // ===== SESSION REDUCER (shared state between faculty + student) =====
+const countStudents = (participants = []) =>
+  participants.filter(p => (p.role || "").toLowerCase() === "student").length;
 const initialSession = () => ({
-  attendance: 18,
+  attendance: 0,
+  participants: [],
   questions: window.SEED_QUESTIONS.map(q => ({ ...q })),
   answers: {}, // qid -> array of {studentId, choices?, text?, avatar, color}
   results: {}, // qid -> { optionId: count }
@@ -44,6 +47,8 @@ const initialSession = () => ({
 
 function sessionReducer(state, action) {
   switch (action.type) {
+    case "resetSession":
+      return initialSession();
     case "pushLive": {
       return {
         ...state,
@@ -58,10 +63,13 @@ function sessionReducer(state, action) {
       };
     }
     case "addQuestion": {
-      // auto-push live
+      const normalizedStatus = (action.q.status || "live").toLowerCase();
+      const existing = state.questions.find(q => q.id === action.q.id);
       return {
         ...state,
-        questions: [...state.questions, { ...action.q, status: "live" }],
+        questions: existing
+          ? state.questions.map(q => q.id === action.q.id ? { ...q, ...action.q, status: normalizedStatus } : q)
+          : [...state.questions, { ...action.q, status: normalizedStatus }],
         activeQuestionId: action.q.id
       };
     }
@@ -123,6 +131,47 @@ function sessionReducer(state, action) {
       }
       return { ...state, answers: nextAnswers, results: nextResults };
     }
+    case "setSessionSnapshot": {
+      const questions = (action.session?.questions || []).map(q => ({
+        id: q.question_id || q.id,
+        question_id: q.question_id || q.id,
+        kind: q.kind,
+        prompt: q.prompt,
+        options: q.options || [],
+        multi: q.multi_select || q.multi,
+        status: (q.status || "draft").toLowerCase()
+      }));
+      const participants = action.session?.participants || state.participants || [];
+      const studentCount = participants.length ? countStudents(participants) : undefined;
+      return {
+        ...state,
+        attendance: studentCount != null ? studentCount : (action.session?.participant_count || state.attendance),
+        participants,
+        questions,
+        activeQuestionId: action.currentQuestion?.question_id || state.activeQuestionId
+      };
+    }
+    case "userJoined": {
+      const nextParticipants = Array.isArray(action.participants)
+        ? action.participants
+        : (state.participants || []);
+      const derivedAttendance = nextParticipants.length ? countStudents(nextParticipants) : undefined;
+      const nextAttendance = derivedAttendance != null
+        ? derivedAttendance
+        : (action.participant_count != null ? action.participant_count : nextParticipants.length);
+      return {
+        ...state,
+        attendance: nextAttendance,
+        participants: nextParticipants
+      };
+    }
+    case "setResults":
+      return { ...state, results: { ...state.results, [action.qid]: action.results } };
+    case "updateQuestionStatus":
+      return {
+        ...state,
+        questions: state.questions.map(q => q.id === action.qid ? { ...q, status: action.status } : q)
+      };
     default: return state;
   }
 }
@@ -233,7 +282,8 @@ const FacultyStageCrumb = ({ stage, setStage }) => {
     { id: "generating", label: "Generate" },
     { id: "preview", label: "Preview" },
     { id: "share", label: "Share" },
-    { id: "live", label: "Live" }
+    { id: "live", label: "Live" },
+    { id: "summary", label: "Summary" }
   ];
   const idx = steps.findIndex(s => s.id === stage);
   return (
@@ -319,12 +369,19 @@ const App = () => {
   const persisted = JSON.parse(localStorage.getItem("livecase-tweaks") || "null") || TWEAK_DEFAULTS;
   const persistedStage = JSON.parse(localStorage.getItem("livecase-stage") || "null");
 
+  // Auto-detect if joining via student link
+  const urlParams = new URLSearchParams(window.location.search);
+  const sessionIdFromUrl = urlParams.get("session_id");
+  const isStudentJoining = !!sessionIdFromUrl;
+
   const [theme, setThemeRaw] = useStateA(persisted.theme);
   const [split, setSplitRaw] = useStateA(persisted.split);
   const [tweaksOn, setTweaksOn] = useStateA(false);
 
   const [facultyStage, setFacultyStage] = useStateA(persistedStage?.faculty || "create");
-  const [studentStage, setStudentStage] = useStateA(persistedStage?.student || "join");
+  // When joining via URL, always start at "join" stage (fresh student), don't use localStorage
+  const [studentStage, setStudentStage] = useStateA(isStudentJoining ? "join" : (persistedStage?.student || "join"));
+  const [studentSessionId, setStudentSessionId] = useStateA(sessionIdFromUrl || "");
 
   const [draft, setDraft] = useStateA({
     title: "",
@@ -341,11 +398,33 @@ const App = () => {
   const [sessionState, dispatch] = useReducerA(sessionReducer, null, initialSession);
   useAutoSimulate(sessionState, dispatch);
 
-  const studentId = "s1";
-  const [studentName, setStudentName] = useStateA("Aarav K.");
+  const [socket, setSocket] = useStateA(null);
+  const [socketConnected, setSocketConnected] = useStateA(false);
+  const [sessionEnded, setSessionEnded] = useStateA(false);
+  const [sessionEndedAt, setSessionEndedAt] = useStateA("");
+
+  // Generate UNIQUE studentId for each student session (not shared across students)
+  const studentIdRef = useRefA(null);
+  if (!studentIdRef.current) {
+    studentIdRef.current = `student_${Math.random().toString(36).substr(2, 9)}`;
+  }
+  const studentId = studentIdRef.current;
+
+  const [studentName, setStudentName] = useStateA("");
   const [generateError, setGenerateError] = useStateA("");
   const [generateReady, setGenerateReady] = useStateA(false);
   const [generateLogs, setGenerateLogs] = useStateA([]);
+
+  useEffectA(() => {
+    if (!isStudentJoining || !sessionIdFromUrl) return;
+    fetch(`/api/sessions/${sessionIdFromUrl}`)
+      .then(r => r.json())
+      .then(d => {
+        const sessionCase = d?.session?.case_doc;
+        if (sessionCase) setCaseData(normalizeCaseDoc(sessionCase, caseData));
+      })
+      .catch(() => { });
+  }, [isStudentJoining, sessionIdFromUrl, caseData]);
 
   // apply theme
   useEffectA(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
@@ -357,12 +436,157 @@ const App = () => {
   const setTheme = v => { setThemeRaw(v); window.parent.postMessage({ type: "__edit_mode_set_keys", edits: { theme: v } }, "*"); };
   const setSplit = v => { setSplitRaw(v); window.parent.postMessage({ type: "__edit_mode_set_keys", edits: { split: v } }, "*"); };
 
+  // Socket must be ready BEFORE student clicks join, so enable it immediately when joining via URL
+  const socketEnabled = isStudentJoining || facultyStage === "share" || facultyStage === "live" || studentStage === "join" || studentStage === "read" || studentStage === "discuss";
+
+  useEffectA(() => {
+    if (!socketEnabled) {
+      if (window.socket) {
+        window.socket.disconnect();
+        window.socket = null;
+      }
+      if (socket) {
+        setSocket(null);
+        setSocketConnected(false);
+      }
+      return;
+    }
+
+    if (typeof window.io !== "function") {
+      console.warn("Socket.IO client not available on window.io");
+      return;
+    }
+
+    // Reuse existing socket if present, otherwise create one.
+    const backendUrl = window.BACKEND_URL || location.origin;
+    const sock = window.socket || window.io(backendUrl, {
+      path: "/socket.io",
+      transports: ["polling"],
+      upgrade: false,
+      forceNew: true,
+      timeout: 20000,
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1000,
+      reconnectionDelayMax: 5000
+    });
+    window.socket = sock;
+    setSocket(sock);
+    setSocketConnected(sock.connected);
+
+    console.log("[SOCKET] Connecting to:", backendUrl || "(same origin)");
+
+    sock.on("connect", () => {
+      setSocketConnected(true);
+      console.info("[SOCKET] Connected", sock.id);
+    });
+
+    sock.on("connect_error", (err) => {
+      console.error("[SOCKET] Connect error:", err);
+    });
+
+    sock.on("disconnect", () => {
+      setSocketConnected(false);
+      console.info("socket disconnected");
+    });
+
+    sock.on("session_snapshot", ({ session, current_question }) => {
+      dispatch({ type: "setSessionSnapshot", session, currentQuestion: current_question });
+      if (session?.case_doc) {
+        setCaseData(normalizeCaseDoc(session.case_doc, caseData));
+      }
+    });
+
+    sock.on("user_joined", ({ participant_count, participants, session_id }) => {
+      if (Array.isArray(participants)) {
+        dispatch({ type: "userJoined", participant_count, participants });
+        return;
+      }
+
+      // Refetch session to get updated participants list
+      const sidFromUrl = new URLSearchParams(window.location.search).get("session_id");
+      const activeSid = session_id || sidFromUrl || window.__currentSessionId;
+      if (activeSid) {
+        fetch(`/api/sessions/${activeSid}`)
+          .then(r => r.json())
+          .then(d => {
+            if (d.session) dispatch({ type: "setSessionSnapshot", session: d.session });
+          })
+          .catch(() => { });
+      }
+      dispatch({ type: "userJoined", participant_count });
+    });
+
+    sock.on("new_question", ({ question }) => {
+      dispatch({
+        type: "addQuestion",
+        q: {
+          ...question,
+          id: question.question_id || question.id,
+          multi: question.multi_select || question.multi,
+          status: (question.status || "live").toLowerCase()
+        }
+      });
+    });
+
+    sock.on("answer_received", ({ question_id, distribution }) => {
+      dispatch({ type: "setResults", qid: question_id, results: distribution || {} });
+    });
+
+    sock.on("answer_submitted", ({ question_id, student_id, answer }) => {
+      const payload = Array.isArray(answer)
+        ? { studentId: student_id, choices: answer }
+        : { studentId: student_id, text: answer };
+      dispatch({ type: "answer", qid: question_id, answer: payload });
+    });
+
+    sock.on("question_locked", ({ question_id }) => {
+      dispatch({ type: "updateQuestionStatus", qid: question_id, status: "locked" });
+    });
+
+    sock.on("results_revealed", ({ question_id, results }) => {
+      dispatch({ type: "updateQuestionStatus", qid: question_id, status: "revealed" });
+      dispatch({ type: "setResults", qid: question_id, results: results.distribution || results || {} });
+    });
+
+    sock.on("session_ended", (payload) => {
+      console.info("session_ended", payload);
+      setSessionEnded(true);
+      setSessionEndedAt(payload?.ended_at || "");
+    });
+
+    sock.on("error", (payload) => {
+      console.warn("socket error", payload);
+    });
+
+    return () => {
+      sock.off("connect");
+      sock.off("disconnect");
+      sock.off("session_snapshot");
+      sock.off("user_joined");
+      sock.off("new_question");
+      sock.off("answer_received");
+      sock.off("answer_submitted");
+      sock.off("question_locked");
+      sock.off("results_revealed");
+      sock.off("session_ended");
+      sock.off("error");
+      sock.disconnect();
+    };
+  }, [dispatch, socketEnabled, socket]);
+
   // When faculty pushes live, auto-advance student to discuss
   useEffectA(() => {
     if (sessionState.activeQuestionId && studentStage === "read") {
-      // don't force  -  just note
+      setStudentStage("discuss");
     }
-  }, [sessionState.activeQuestionId]);
+  }, [sessionState.activeQuestionId, studentStage, setStudentStage]);
+
+  useEffectA(() => {
+    if (sessionEnded && facultyStage === "live") {
+      setFacultyStage("summary");
+    }
+  }, [sessionEnded, facultyStage]);
 
   // Edit mode bridge
   useEffectA(() => {
@@ -382,40 +606,46 @@ const App = () => {
     setStudentStage("join");
     window.location.reload();
   };
-    const handleGenerateCase = async () => {
-      setGenerateError("");
-      setGenerateReady(false);
-      setGenerateLogs([]);
-      setFacultyStage("generating");
-      try {
-        const draftPayload = {
-          ...draft,
-          instructor: caseData.instructor
-        };
-        const created = await apiFetch("/api/cases", {
-          method: "POST",
-          body: JSON.stringify(draftPayload)
-        });
-        const generated = await apiFetch(`/api/cases/${created.id}/generate`, {
-          method: "POST"
-        });
-        const nextCase = normalizeCaseDoc(generated.case, caseData);
-        setCaseData(nextCase);
-        setGenerateLogs(generated.logs || []);
-        setGenerateReady(true);
-      } catch (err) {
-        setGenerateError(err.message || "Failed to generate case. Check the backend logs.");
-        setFacultyStage("create");
-      }
-    };
+  const handleGenerateCase = async () => {
+    setGenerateError("");
+    setGenerateReady(false);
+    setGenerateLogs([]);
+    setFacultyStage("generating");
+    try {
+      const draftPayload = {
+        ...draft,
+        instructor: caseData.instructor
+      };
+      const created = await apiFetch("/api/cases", {
+        method: "POST",
+        body: JSON.stringify(draftPayload)
+      });
+      const generated = await apiFetch(`/api/cases/${created.id}/generate`, {
+        method: "POST"
+      });
+      const nextCase = normalizeCaseDoc(generated.case, caseData);
+      setCaseData(nextCase);
+      setGenerateLogs(generated.logs || []);
+      setGenerateReady(true);
+    } catch (err) {
+      setGenerateError(err.message || "Failed to generate case. Check the backend logs.");
+      setFacultyStage("create");
+    }
+  };
 
-    const handleOpenDraft = () => {
-      if (generateReady) setFacultyStage("preview");
-    };
+  const handleOpenDraft = () => {
+    if (generateReady) setFacultyStage("preview");
+  };
+  const handleNewLiveSession = () => {
+    setSessionEnded(false);
+    setSessionEndedAt("");
+    dispatch({ type: "resetSession" });
+  };
   const resetTweaks = () => { setTheme("warm"); setSplit("both"); };
 
-  const showFaculty = split === "faculty" || split === "both";
-  const showStudent = split === "student" || split === "both";
+  // If joining via URL, only show student view
+  const showFaculty = isStudentJoining ? false : (split === "faculty" || split === "both");
+  const showStudent = isStudentJoining ? true : (split === "student" || split === "both");
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden" }}>
@@ -439,10 +669,12 @@ const App = () => {
                 setStage={setFacultyStage}
                 onGenerateCase={handleGenerateCase}
                 onOpenDraft={handleOpenDraft}
+                onNewLiveSession={handleNewLiveSession}
                 generateError={generateError}
                 generateReady={generateReady}
                 generateLogs={generateLogs}
                 caseData={caseData}
+                setCaseData={setCaseData}
                 draft={draft} setDraft={setDraft}
                 sessionState={sessionState}
                 dispatch={dispatch}
@@ -466,6 +698,10 @@ const App = () => {
                 sessionState={sessionState}
                 dispatch={dispatch}
                 studentId={studentId}
+                socket={socket}
+                socketConnected={socketConnected}
+                sessionEnded={sessionEnded}
+                sessionEndedAt={sessionEndedAt}
               />
             </div>
           </Pane>
