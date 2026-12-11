@@ -22,9 +22,7 @@ const StudentJoin = ({ onJoin, caseData, socketConnected, sessionId, error }) =>
         <h1 className="serif" style={{ fontSize: 26, fontWeight: 500, margin: "0 0 8px", letterSpacing: "-0.01em", lineHeight: 1.2 }}>
           {c.title}
         </h1>
-        <div className="mono dim text-xs" style={{ marginBottom: 16 }}>
-          {c.instructor}  -  {c.course}
-        </div>
+        {c.course && <div className="mono dim text-xs" style={{ marginBottom: 16 }}>{c.course}</div>}
         <div style={{ marginBottom: 16, display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
           <div style={{ width: 8, height: 8, borderRadius: "50%", background: socketConnected ? "#22c55e" : "#f59e0b", transition: "background 0.4s", boxShadow: socketConnected ? "0 0 0 3px rgba(34,197,94,0.2)" : "0 0 0 3px rgba(245,158,11,0.2)" }} />
           <span className="mono dim text-xs">{socketConnected ? "Connected" : "Connecting to session..."}</span>
@@ -98,11 +96,11 @@ const StudentReader = ({ onConfirmRead, studentName, caseData, sessionId }) => {
           <p className="serif" style={{ fontSize: 16, color: "var(--ink-2)", fontStyle: "italic", margin: "0 0 20px", lineHeight: 1.45 }}>
             {c.subtitle}
           </p>
-          <div className="flex items-center gap-3" style={{ marginBottom: 24 }}>
-            <span className="mono dim text-xs">{c.instructor}</span>
-            <span className="dim"> - </span>
-            <span className="mono dim text-xs">{c.readingTime}</span>
-          </div>
+          {c.readingTime && (
+            <div className="flex items-center gap-3" style={{ marginBottom: 24 }}>
+              <span className="mono dim text-xs">{c.readingTime}</span>
+            </div>
+          )}
           <div className="rule" style={{ marginBottom: 22 }} />
 
           {c.sections.map((s, i) => (
@@ -163,87 +161,85 @@ const StudentEnded = ({ sessionId, endedAt }) => (
   </div>
 );
 
-// ===== DISCUSSION (case + agent + live question) =====
-const StudentDiscussion = ({ studentName, sessionState, dispatch, studentId, caseData, sessionId }) => {
+// ===== DISCUSSION (case + live question) =====
+const StudentDiscussion = ({ studentName, sessionState, studentId, caseData, sessionId }) => {
   const c = caseData;
   const liveQ = sessionState.questions.find(q => q.id === sessionState.activeQuestionId);
-  const [agentOpen, setAgentOpen] = useStateS(true);
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: agentOpen ? "1fr 380px" : "1fr 0", height: "100%", minHeight: 0, transition: "grid-template-columns 0.25s ease" }}>
-      <div style={{ overflow: "auto", position: "relative" }}>
-        <div style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--paper)", borderBottom: "1px solid var(--rule)", padding: "12px 28px", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div className="flex items-center gap-3">
-            <Chip icon="dot" tone="sage">In session</Chip>
-            <span className="mono dim text-xs">{formatRoomCode(sessionId)}  -  {studentName || "Anonymous"}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Btn variant="ghost" size="sm" icon="book">Case</Btn>
-            {!agentOpen && <Btn variant="default" size="sm" icon="chat" onClick={() => setAgentOpen(true)}>Ask the agent</Btn>}
-          </div>
-        </div>
-
-        <div style={{ padding: "24px 28px 60px", maxWidth: 720, margin: "0 auto" }}>
-          {liveQ && liveQ.status !== "draft" && (
-            <StudentLiveQuestion q={liveQ} dispatch={dispatch} studentId={studentId} sessionId={sessionId} answers={sessionState.answers[liveQ.id] || []} results={sessionState.results[liveQ.id]} attendance={sessionState.attendance} />
-          )}
-
-          <div className="doc" style={{ padding: "40px 48px", marginTop: liveQ ? 24 : 0 }}>
-            <div className="eyebrow" style={{ marginBottom: 10 }}>{c.course}  -  {c.subject}</div>
-            <h2 className="serif" style={{ fontSize: 22, fontWeight: 600, margin: "0 0 10px", letterSpacing: "-0.01em" }}>{c.title}</h2>
-            <p className="serif" style={{ fontSize: 14.5, color: "var(--ink-2)", fontStyle: "italic", margin: "0 0 16px" }}>{c.subtitle}</p>
-            <div className="rule" style={{ marginBottom: 16 }} />
-            {c.sections.map((s, i) => (
-              <section key={i} style={{ marginBottom: 16 }}>
-                <h3 className="serif" style={{ fontSize: 15, fontWeight: 600, margin: "0 0 4px" }}>{s.heading}</h3>
-                <p className="serif" style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--ink-2)", margin: 0 }}>{s.body}</p>
-              </section>
-            ))}
-          </div>
+    <div style={{ height: "100%", minHeight: 0, overflow: "auto" }}>
+      <div style={{ position: "sticky", top: 0, zIndex: 5, background: "var(--paper)", borderBottom: "1px solid var(--rule)", padding: "12px 28px" }}>
+        <div className="flex items-center gap-3">
+          <Chip icon="dot" tone="sage">In session</Chip>
+          <span className="mono dim text-xs">{formatRoomCode(sessionId)}  -  {studentName || "Anonymous"}</span>
         </div>
       </div>
 
-      {agentOpen && <AgentPanel onClose={() => setAgentOpen(false)} caseData={caseData} />}
+      <div style={{ padding: "24px 28px 60px", maxWidth: 720, margin: "0 auto" }}>
+        {liveQ && liveQ.status !== "draft" && (
+          <StudentLiveQuestion q={liveQ} dispatch={dispatch} studentId={studentId} studentName={studentName} sessionId={sessionId} answers={sessionState.answers[liveQ.id] || []} results={sessionState.results[liveQ.id]} attendance={sessionState.attendance} />
+        )}
+
+        <div className="doc" style={{ padding: "40px 48px", marginTop: liveQ ? 24 : 0 }}>
+          <div className="eyebrow" style={{ marginBottom: 10 }}>{c.course}  -  {c.subject}</div>
+          <h2 className="serif" style={{ fontSize: 22, fontWeight: 600, margin: "0 0 10px", letterSpacing: "-0.01em" }}>{c.title}</h2>
+          <p className="serif" style={{ fontSize: 14.5, color: "var(--ink-2)", fontStyle: "italic", margin: "0 0 16px" }}>{c.subtitle}</p>
+          <div className="rule" style={{ marginBottom: 16 }} />
+          {c.sections.map((s, i) => (
+            <section key={i} style={{ marginBottom: 16 }}>
+              <h3 className="serif" style={{ fontSize: 15, fontWeight: 600, margin: "0 0 4px" }}>{s.heading}</h3>
+              <p className="serif" style={{ fontSize: 13.5, lineHeight: 1.65, color: "var(--ink-2)", margin: 0 }}>{s.body}</p>
+            </section>
+          ))}
+        </div>
+      </div>
     </div>
   );
 };
 
 // ===== LIVE QUESTION CARD (student) =====
-const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attendance, sessionId }) => {
+const StudentLiveQuestion = ({ q, dispatch, studentId, studentName, answers, results, attendance, sessionId }) => {
   const [selected, setSelected] = useStateS([]);
   const [openText, setOpenText] = useStateS("");
+  const [submitting, setSubmitting] = useStateS(false);
+  const [submissionError, setSubmissionError] = useStateS("");
   const myAnswer = answers.find(a => a.studentId === studentId);
   const submitted = !!myAnswer;
   const revealed = q.status === "revealed";
 
   const submit = () => {
     const currentSessionId = sessionId || getSessionId();
-    if (!currentSessionId) {
-      console.warn("Missing session_id in URL query string");
+    const socket = window.socket;
+    if (!currentSessionId || !socket?.connected) {
+      setSubmissionError("Connection lost. Reconnect before submitting.");
       return;
     }
 
-    if (q.kind === "poll") {
-      if (selected.length === 0) return;
-      const answer = selected;
-      window.socket?.emit("submit_answer", {
-        session_id: currentSessionId,
-        question_id: q.id,
-        user_id: studentId,
-        answer
+    const answer = q.kind === "poll" ? selected : openText.trim();
+    if (!answer.length) return;
+
+    setSubmitting(true);
+    setSubmissionError("");
+    socket.timeout(10000).emit("submit_answer", {
+      session_id: currentSessionId,
+      question_id: q.id,
+      user_id: studentId,
+      answer
+    }, (timeoutError, ack) => {
+      setSubmitting(false);
+      if (timeoutError || !ack?.ok) {
+        setSubmissionError(ack?.error?.replace(/_/g, " ") || "Could not save your response. Please try again.");
+        return;
+      }
+      setSubmissionError("");
+      dispatch({
+        type: "answer",
+        qid: q.id,
+        answer: Array.isArray(answer)
+          ? { studentId, studentName, choices: answer }
+          : { studentId, studentName, text: answer }
       });
-      dispatch({ type: "answer", qid: q.id, answer: { studentId, choices: selected } });
-    } else {
-      const text = openText.trim();
-      if (!text) return;
-      window.socket?.emit("submit_answer", {
-        session_id: currentSessionId,
-        question_id: q.id,
-        user_id: studentId,
-        answer: text
-      });
-      dispatch({ type: "answer", qid: q.id, answer: { studentId, text } });
-    }
+    });
   };
 
   const respCount = answers.length;
@@ -328,7 +324,7 @@ const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attenda
           </div>
           {!submitted && (
             <Btn variant="ochre" size="sm" icon="send"
-              disabled={q.kind === "poll" ? selected.length === 0 : !openText.trim()}
+              disabled={submitting || (q.kind === "poll" ? selected.length === 0 : !openText.trim())}
               onClick={submit}>Submit</Btn>
           )}
           {submitted && !revealed && (
@@ -338,159 +334,7 @@ const StudentLiveQuestion = ({ q, dispatch, studentId, answers, results, attenda
             <Chip tone="sage" icon="check">Results in</Chip>
           )}
         </div>
-      </div>
-    </div>
-  );
-};
-
-// ===== AGENT PANEL =====
-const AgentPanel = ({ onClose, caseData }) => {
-  const c = caseData;
-  const [messages, setMessages] = useStateS([
-    {
-      role: "agent",
-      text: `Hi  -  I'm the case agent for "${c.title}". I've read the two-pager, the sources, and the exhibits. Ask me anything  -  concepts, framework refreshers, quotes from the case. I won't give you the "right answer" to any live poll.`
-    }
-  ]);
-  const [input, setInput] = useStateS("");
-  const [thinking, setThinking] = useStateS(false);
-  const listRef = useRefS(null);
-
-  useEffectS(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, thinking]);
-
-  const send = async (overrideText) => {
-    const text = overrideText ?? input.trim();
-    if (!text || thinking) return;
-    const next = [...messages, { role: "user", text }];
-    setMessages(next);
-    setInput("");
-    setThinking(true);
-
-    const systemPrompt = `You are the AI case agent for a business school classroom platform called LiveCase.ai. The case is:
-
-TITLE: ${c.title}
-SUBTITLE: ${c.subtitle}
-SUBJECT: ${c.subject}
-FRAMEWORKS IN USE: ${c.frameworks.join(", ")}
-
-FULL CASE TEXT:
-${c.sections.map(s => s.heading + "\n" + s.body).join("\n\n")}
-
-SOURCES CITED: ${c.sources.map(s => s.label).join("; ")}
-
-RULES:
-- You are a Socratic tutor. Help the student REASON, do not give them "the answer" to any discussion question.
-- If asked about a framework, explain it in 2-3 tight sentences with a one-line example from THIS case.
-- If asked for a fact from the case, answer crisply and cite the section heading.
-- If asked to pick a side of the dilemma, refuse politely and turn the question back on them.
-- Keep responses under 120 words. Use plain text, no markdown headings.
-- Tone: warm, academic, confident. Like a TA, not a lecturer.`;
-
-    try {
-      const reply = await window.claude.complete({
-        messages: [
-          { role: "user", content: systemPrompt + "\n\n---\n\nStudent question: " + text }
-        ]
-      });
-      setMessages(m => [...m, { role: "agent", text: reply }]);
-    } catch (e) {
-      setMessages(m => [...m, { role: "agent", text: "I hit a snag reaching the model. Try again?" }]);
-    } finally {
-      setThinking(false);
-    }
-  };
-
-  const suggestions = [
-    "Refresh me on Porter's Five Forces",
-    "What's the CFO's main objection?",
-    "Why would the horizontal platforms move downmarket?"
-  ];
-
-  return (
-    <div style={{ borderLeft: "1px solid var(--rule)", background: "var(--paper-2)", display: "flex", flexDirection: "column", minHeight: 0 }}>
-      <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--rule)", display: "flex", alignItems: "center", justifyContent: "space-between", background: "var(--paper)" }}>
-        <div className="flex items-center gap-3">
-          <div style={{ width: 32, height: 32, borderRadius: "50%", background: "var(--ink)", color: "var(--paper)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <Icon name="sparkles" size={14} />
-          </div>
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 600 }}>Case agent</div>
-            <div className="mono dim text-xs">Knows this case  -  not a judge</div>
-          </div>
-        </div>
-        <button onClick={onClose} className="btn ghost sm" style={{ padding: 6 }}><Icon name="x" size={12} /></button>
-      </div>
-
-      <div ref={listRef} style={{ flex: 1, overflow: "auto", padding: "18px" }}>
-        <div className="flex col gap-3">
-          {messages.map((m, i) => (
-            <Bubble key={i} role={m.role} text={m.text} />
-          ))}
-          {thinking && (
-            <div className="flex items-center gap-2" style={{ paddingLeft: 4 }}>
-              <div className="pulse-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--ink-3)" }} />
-              <div className="pulse-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--ink-3)", animationDelay: "0.2s" }} />
-              <div className="pulse-dot" style={{ width: 6, height: 6, borderRadius: "50%", background: "var(--ink-3)", animationDelay: "0.4s" }} />
-              <span className="mono text-xs dim" style={{ marginLeft: 4 }}>thinking</span>
-            </div>
-          )}
-        </div>
-
-        {messages.length <= 1 && !thinking && (
-          <div style={{ marginTop: 14 }}>
-            <div className="eyebrow" style={{ marginBottom: 8 }}>Try</div>
-            <div className="flex col gap-1.5" style={{ gap: 6 }}>
-              {suggestions.map((s, i) => (
-                <button key={i} onClick={() => send(s)} className="btn ghost sm" style={{ justifyContent: "flex-start", width: "100%", padding: "8px 10px", fontSize: 12, color: "var(--ink-2)" }}>
-                  <Icon name="sparkles" size={11} style={{ color: "var(--ochre)" }} /> {s}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div style={{ padding: "14px 14px 16px", borderTop: "1px solid var(--rule)", background: "var(--paper)" }}>
-        <div style={{ display: "flex", alignItems: "flex-end", gap: 8, padding: "6px 8px", border: "1px solid var(--rule-2)", borderRadius: 4, background: "var(--paper)" }}>
-          <textarea
-            rows={1}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }}
-            placeholder="Ask about concepts, facts from the case"
-            style={{ flex: 1, border: "none", background: "transparent", outline: "none", resize: "none", fontFamily: "var(--font-sans)", fontSize: 13, padding: 6, color: "var(--ink)", lineHeight: 1.4, maxHeight: 120 }}
-          />
-          <button onClick={() => send()} disabled={!input.trim() || thinking} className="btn ochre sm" style={{ padding: 8, opacity: input.trim() ? 1 : 0.5 }}>
-            <Icon name="send" size={12} />
-          </button>
-        </div>
-        <div className="mono dim" style={{ fontSize: 10, marginTop: 6, textAlign: "center", lineHeight: 1.4 }}>
-          The agent won't answer live polls for you.
-        </div>
-      </div>
-    </div>
-  );
-};
-
-const Bubble = ({ role, text }) => {
-  if (role === "user") {
-    return (
-      <div style={{ alignSelf: "flex-end", maxWidth: "85%" }}>
-        <div style={{ padding: "10px 14px", background: "var(--ink)", color: "var(--paper)", borderRadius: "14px 14px 3px 14px", fontSize: 13, lineHeight: 1.5 }}>
-          {text}
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-      <div style={{ width: 26, height: 26, borderRadius: "50%", background: "var(--ochre-bg)", color: "var(--ochre-ink)", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: "1px solid var(--ochre)" }}>
-        <Icon name="sparkles" size={11} />
-      </div>
-      <div style={{ padding: "10px 14px", background: "var(--paper)", border: "1px solid var(--rule)", borderRadius: "14px 14px 14px 3px", fontSize: 13, lineHeight: 1.55, color: "var(--ink-2)", maxWidth: "88%", whiteSpace: "pre-wrap", textWrap: "pretty" }}>
-        {text}
+        {submissionError && <div className="mono text-xs" style={{ color: "var(--terra)", marginTop: 8 }}>{submissionError}</div>}
       </div>
     </div>
   );
@@ -583,7 +427,7 @@ const StudentView = ({ stage, setStage, studentName, setStudentName, sessionStat
   if (sessionEnded) return <StudentEnded sessionId={sessionId} endedAt={sessionEndedAt} />;
   if (stage === "join") return <StudentJoin caseData={caseData} onJoin={handleJoin} socketConnected={socketConnected} sessionId={sessionId} error={joinError} />;
   if (stage === "read") return <StudentReader caseData={caseData} studentName={studentName} onConfirmRead={() => setStage("discuss")} sessionId={sessionId} />;
-  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} dispatch={dispatch} sessionId={sessionId} />;
+  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} sessionId={sessionId} />;
   return null;
 };
 

@@ -328,13 +328,20 @@ async def _summarize_text(llm: ChatGroq, name: str, text: str) -> str:
 
 def _fetch_link_text(url: str, max_chars: int = 2500) -> Dict[str, Any]:
     try:
-        resp = requests.get(url, timeout=12)
+        resp = requests.get(
+            url,
+            headers={"User-Agent": "LiveCase.ai/1.0 (educational case-study source reader)"},
+            timeout=12
+        )
         resp.raise_for_status()
         soup = BeautifulSoup(resp.text, "html.parser")
-        title = soup.title.string.strip() if soup.title and soup.title.string else url
-        text = " ".join(soup.stripped_strings)[:max_chars]
+        title = soup.title.get_text(" ", strip=True) if soup.title else url
+        for element in soup(["script", "style", "noscript", "nav", "footer", "header", "aside", "form"]):
+            element.decompose()
+        content = soup.find("article") or soup.find("main") or soup.body or soup
+        text = " ".join(content.stripped_strings)[:max_chars]
         return {"url": url, "title": title, "text": text}
-    except Exception as exc:
+    except requests.RequestException as exc:
         return {"url": url, "title": url, "text": "", "error": str(exc)}
 
 

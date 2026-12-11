@@ -495,9 +495,7 @@ const CasePreview = ({ onPublish, onBack, caseData, onUpdateCase }) => {
             {c.subtitle}
           </p>
           <div className="flex items-center gap-3" style={{ marginBottom: 28 }}>
-            <span className="mono dim text-xs">{c.instructor}</span>
-            <span className="dim"> - </span>
-            <span className="mono dim text-xs">{c.readingTime}</span>
+            {c.readingTime && <span className="mono dim text-xs">{c.readingTime}</span>}
             <span className="dim"> - </span>
             <span className="mono dim text-xs">{c.wordCount} words</span>
           </div>
@@ -593,7 +591,7 @@ const LiveControl = ({ sessionState, dispatch, caseData, sessionId, liveSession 
       sock.emit("join_session", {
         session_id: sessionId,
         user_id: "faculty_" + Math.random().toString(36).substr(2, 9),
-        name: "Instructor",
+        name: "",
         role: "teacher"
       }, (ack) => {
         if (!ack || ack.ok === false) {
@@ -965,30 +963,19 @@ const RosterView = ({ sessionState, answers, questions }) => {
   );
 };
 
-const ActivityRail = ({ attendance, questions, answers }) => (
-  <div style={{ borderLeft: "1px solid var(--rule)", background: "var(--paper-2)", padding: "18px 16px", overflow: "auto" }}>
-    <div className="eyebrow" style={{ marginBottom: 10 }}>Activity</div>
-    <div className="flex col gap-3">
-      <ActivityItem icon="users" color="var(--ink)" text={`${attendance} students joined`} time="just now" />
-      {questions.slice(0, 3).map((q, i) => (
-        <ActivityItem key={q.id} icon={q.kind === "poll" ? "check" : "edit"} color="var(--ochre)" text={`Question ${i + 1} ready`} time="2 min ago" />
-      ))}
-      <ActivityItem icon="chat" color="var(--sage)" text="Live responses coming in" time="1 min ago" />
+const ActivityRail = ({ attendance, questions, answers }) => {
+  const responseCount = Object.values(answers).reduce((total, items) => total + items.length, 0);
+  return (
+    <div style={{ borderLeft: "1px solid var(--rule)", background: "var(--paper-2)", padding: "18px 16px", overflow: "auto" }}>
+      <div className="eyebrow" style={{ marginBottom: 10 }}>Live session</div>
+      <div className="flex col gap-3 mono text-xs dim">
+        <div>{attendance} students joined</div>
+        <div>{questions.length} questions</div>
+        <div>{responseCount} responses recorded</div>
+      </div>
     </div>
-  </div>
-);
-
-const ActivityItem = ({ icon, color, text, time }) => (
-  <div className="flex gap-3" style={{ fontSize: 12.5, lineHeight: 1.45 }}>
-    <div style={{ width: 22, height: 22, borderRadius: "50%", background: "var(--paper)", border: "1px solid var(--rule)", display: "flex", alignItems: "center", justifyContent: "center", color, flexShrink: 0 }}>
-      <Icon name={icon} size={11} />
-    </div>
-    <div style={{ flex: 1, color: "var(--ink-2)" }}>
-      {text}
-      <div className="mono dim" style={{ fontSize: 10, marginTop: 2 }}>{time}</div>
-    </div>
-  </div>
-);
+  );
+};
 
 const SummaryDashboard = ({ sessionState }) => {
   const { participants = [], questions = [], answers = {}, results = {}, attendance = 0 } = sessionState;
@@ -1099,7 +1086,7 @@ const SummaryDashboard = ({ sessionState }) => {
                 <div className="flex col gap-2">
                   {(answers[q.id] || []).slice(0, 5).map((a, i) => (
                     <div key={i} style={{ padding: "8px 10px", background: "var(--paper-2)", borderRadius: 3, border: "1px solid var(--rule)" }}>
-                      <div className="mono dim" style={{ fontSize: 10, marginBottom: 4 }}>{a.studentId}</div>
+                      <div className="mono dim" style={{ fontSize: 10, marginBottom: 4 }}>{a.studentName || a.studentId}</div>
                       <div style={{ fontSize: 12, color: "var(--ink-2)", fontStyle: "italic" }}>
                         "{a.text}"
                       </div>
@@ -1139,7 +1126,7 @@ const FacultyView = ({ stage, setStage, draft, setDraft, sessionState, dispatch,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           title: publishCase.title || "Live session",
-          teacher_name: publishCase.instructor || "Instructor",
+          teacher_name: publishCase.instructor || "",
           case_doc: publishCase,
           frontend_base_url: window.location.origin
         })

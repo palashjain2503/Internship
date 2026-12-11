@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 import uuid
@@ -137,7 +138,18 @@ def serialize_session(session):
         "participant_count": session["participant_count"],
         "participants": list(session["participants"].values()),
         "current_question": session["current_question"],
-        "questions": list(session["questions"].values())
+        "questions": list(session["questions"].values()),
+        "responses": {
+            question_id: [
+                {
+                    "student_id": response["student_id"],
+                    "student_name": response["student_name"],
+                    "answer": response["answer"],
+                }
+                for response in response_map.values()
+            ]
+            for question_id, response_map in session["responses"].items()
+        },
     }
 
 
@@ -174,7 +186,7 @@ def aggregate_results(question, response_map):
 def create_live_session():
     payload = request.get_json(force=True) or {}
     title = payload.get("title", "Untitled Live Session")
-    teacher_name = payload.get("teacher_name", "Teacher")
+    teacher_name = payload.get("teacher_name") or ""
     case_doc = payload.get("case_doc") or {}
     session_id = f"sess_{uuid.uuid4().hex[:8]}"
 
@@ -339,30 +351,57 @@ def register_socket_handlers(socketio):
         user_id = data.get("user_id")
         answer = data.get("answer")
 
+        if not session_id or not question_id or not user_id or answer is None:
+            emit("error", {"message": "session_id, question_id, user_id, and answer required"})
+            return {"ok": False, "error": "invalid_answer"}
+
         session = ACTIVE_SESSIONS.get(session_id)
         if not session:
             emit("error", {"message": "session_not_found"})
-            return
+            return {"ok": False, "error": "session_not_found"}
 
         question = session["questions"].get(question_id)
         if not question:
             emit("error", {"message": "question_not_found"})
-            return
+            return {"ok": False, "error": "question_not_found"}
 
         if question.get("locked"):
             emit("error", {"message": "question_locked"})
-            return
+            return {"ok": False, "error": "question_locked"}
 
         participants = session["participants"]
         student = participants.get(user_id, {"name": "Student"})
-
-        response_map = session["responses"].setdefault(question_id, {})
-        response_map[user_id] = {
+        response = {
             "student_id": user_id,
             "student_name": student.get("name", "Student"),
             "answer": answer,
             "created_at": now_iso()
         }
+
+        conn = get_db()
+        try:
+            conn.execute(
+                "DELETE FROM responses WHERE session_id=? AND question_id=? AND student_id=?",
+                (session_id, question_id, user_id)
+            )
+            conn.execute(
+                "INSERT INTO responses (id, session_id, question_id, student_id, student_name, answer_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"resp_{uuid.uuid4().hex[:10]}",
+                    session_id,
+                    question_id,
+                    user_id,
+                    response["student_name"],
+                    json.dumps(answer),
+                    response["created_at"]
+                )
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+        response_map = session["responses"].setdefault(question_id, {})
+        response_map[user_id] = response
 
         socketio.emit("answer_submitted", {
             "session_id": session_id,
@@ -380,6 +419,11 @@ def register_socket_handlers(socketio):
             "response_count": aggregate["response_count"],
             "distribution": aggregate.get("distribution", {})
         }, room=session_id)
+        return {
+            "ok": True,
+            "question_id": question_id,
+            "response_count": aggregate["response_count"]
+        }
 
     @socketio.on("teacher_lock_question")
     def handle_teacher_lock_question(data):
@@ -401,21 +445,6 @@ def register_socket_handlers(socketio):
 
         conn = get_db()
         conn.execute("UPDATE questions SET status=? WHERE id=?", ("LOCKED", question_id))
-
-        for response in session["responses"].get(question_id, {}).values():
-            conn.execute(
-                "INSERT INTO responses (id, session_id, question_id, student_id, student_name, answer_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    f"resp_{uuid.uuid4().hex[:10]}",
-                    session_id,
-                    question_id,
-                    response["student_id"],
-                    response["student_name"],
-                    str(response["answer"]),
-                    response["created_at"]
-                )
-            )
-
         conn.commit()
         conn.close()
 

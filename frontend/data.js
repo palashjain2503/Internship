@@ -4,10 +4,10 @@ window.CASE_DATA = {
   subtitle: "A platform dilemma in vertical AI",
   subject: "Technology & Strategy",
   course: "STR-621",
-  instructor: "Prof. Ananya Rao",
+  instructor: "",
   readingTime: "7 min read",
   wordCount: 1080,
-  generatedAt: "Generated 10:42 AM",
+  generatedAt: "",
   frameworks: ["Porter's Five Forces", "Platform vs. Pipeline", "Value Chain"],
   sections: [
     {
@@ -56,27 +56,6 @@ window.SEED_QUESTIONS = [
     prompt: "How do the Five Forces change if Helion opens the platform?",
     placeholder: "Name the forces most impacted and why."
   }
-];
-
-window.SEED_ROSTER = [
-  { id: "s1", name: "Aarav K.", avatar: "AK", color: "#3f6f8a" },
-  { id: "s2", name: "Riya P.", avatar: "RP", color: "#7a3c3c" },
-  { id: "s3", name: "Neel S.", avatar: "NS", color: "#4f6b3c" },
-  { id: "s4", name: "Meera V.", avatar: "MV", color: "#7c5b2c" },
-  { id: "s5", name: "Ishan D.", avatar: "ID", color: "#6b4c7a" },
-  { id: "s6", name: "Sara Q.", avatar: "SQ", color: "#3e5c7a" },
-  { id: "s7", name: "Nikhil R.", avatar: "NR", color: "#8b5a3a" },
-  { id: "s8", name: "Devika L.", avatar: "DL", color: "#3f7a67" },
-  { id: "s9", name: "Jon M.", avatar: "JM", color: "#5b4e7a" },
-  { id: "s10", name: "Anya T.", avatar: "AT", color: "#7a6b3c" },
-  { id: "s11", name: "Omar H.", avatar: "OH", color: "#5c7a3c" },
-  { id: "s12", name: "Lena C.", avatar: "LC", color: "#7a3c5c" },
-  { id: "s13", name: "Jai G.", avatar: "JG", color: "#3c7a5a" },
-  { id: "s14", name: "Priya N.", avatar: "PN", color: "#4b6a88" },
-  { id: "s15", name: "Amir Z.", avatar: "AZ", color: "#7a4b4b" },
-  { id: "s16", name: "Sana F.", avatar: "SF", color: "#4b7a6a" },
-  { id: "s17", name: "Vik K.", avatar: "VK", color: "#7a6a4b" },
-  { id: "s18", name: "Maya R.", avatar: "MR", color: "#4b5b7a" }
 ];
 
 window.QR_PATTERN = Array.from({ length: 21 }, (_, i) =>

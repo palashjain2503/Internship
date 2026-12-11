@@ -75,8 +75,11 @@ function sessionReducer(state, action) {
     }
     case "answer": {
       const { qid, answer } = action;
-      const student = window.SEED_ROSTER.find(s => s.id === answer.studentId) || { avatar: "", color: "var(--ink-3)" };
-      const enriched = { ...answer, avatar: student.avatar, color: student.color };
+      const enriched = {
+        ...answer,
+        avatar: (answer.studentName || "Student").slice(0, 2).toUpperCase(),
+        color: "var(--ink-3)"
+      };
       const existing = state.answers[qid] || [];
       // replace existing answer from same student
       const filtered = existing.filter(a => a.studentId !== answer.studentId);
@@ -94,43 +97,6 @@ function sessionReducer(state, action) {
       }
       return { ...state, answers: nextAnswers, results: nextResults };
     }
-    case "simulateAnswers": {
-      // fill in fake classmates' responses
-      const q = state.questions.find(x => x.id === action.qid);
-      if (!q) return state;
-      const existing = state.answers[action.qid] || [];
-      const existingIds = new Set(existing.map(a => a.studentId));
-      const available = window.SEED_ROSTER.filter(s => !existingIds.has(s.id) && s.id !== "s1").slice(0, action.count || 8);
-      const newAns = available.map((s, i) => {
-        if (q.kind === "poll") {
-          // distribution biased to option C (hybrid)
-          const weights = { a: 3, b: 2, c: 5, d: 1 };
-          const total = Object.values(weights).reduce((a, b) => a + b, 0);
-          let r = Math.random() * total;
-          let pick = "a";
-          for (const [k, w] of Object.entries(weights)) {
-            if ((r -= w) < 0) { pick = k; break; }
-          }
-          return { studentId: s.id, choices: [pick], avatar: s.avatar, color: s.color };
-        } else {
-          const samples = [
-            "Threatened: Supplier power (platform locks in data providers). Rivalry (horizontal entrants). Improved: Buyer power shrinks as switching costs rise.",
-            "Threatened: Rivalry intensifies from horizontal platforms. Threat of substitutes grows. Improved: Buyer switching costs increase once agents are embedded.",
-            "Threatened: New entrants (low-cost vertical agents). Supplier power (data vendors). Improved: Bargaining power over buyers via workflow lock-in.",
-            "Threatened: Substitutes  -  customers build their own. Buyer power  -  they already are. Improved: Entry barriers rise as the platform compounds."
-          ];
-          return { studentId: s.id, text: samples[i % samples.length], avatar: s.avatar, color: s.color };
-        }
-      });
-      const nextAnswers = { ...state.answers, [action.qid]: [...existing, ...newAns] };
-      const nextResults = { ...state.results };
-      if (q.kind === "poll") {
-        const tally = {};
-        nextAnswers[action.qid].forEach(a => (a.choices || []).forEach(c => tally[c] = (tally[c] || 0) + 1));
-        nextResults[action.qid] = tally;
-      }
-      return { ...state, answers: nextAnswers, results: nextResults };
-    }
     case "setSessionSnapshot": {
       const questions = (action.session?.questions || []).map(q => ({
         id: q.question_id || q.id,
@@ -141,6 +107,30 @@ function sessionReducer(state, action) {
         multi: q.multi_select || q.multi,
         status: (q.status || "draft").toLowerCase()
       }));
+      const answers = action.session?.responses
+        ? Object.fromEntries(Object.entries(action.session.responses).map(([questionId, responses]) => [
+          questionId,
+          responses.map(response => ({
+            studentId: response.student_id,
+            studentName: response.student_name,
+            avatar: (response.student_name || "Student").slice(0, 2).toUpperCase(),
+            color: "var(--ink-3)",
+            ...(Array.isArray(response.answer)
+              ? { choices: response.answer }
+              : { text: response.answer })
+          }))
+        ]))
+        : state.answers;
+      const results = { ...state.results };
+      questions.filter(q => q.kind === "poll").forEach(q => {
+        const tally = {};
+        (answers[q.id] || []).forEach(answer => {
+          (answer.choices || []).forEach(choice => {
+            tally[choice] = (tally[choice] || 0) + 1;
+          });
+        });
+        results[q.id] = tally;
+      });
       const participants = action.session?.participants || state.participants || [];
       const studentCount = participants.length ? countStudents(participants) : undefined;
       return {
@@ -148,7 +138,9 @@ function sessionReducer(state, action) {
         attendance: studentCount != null ? studentCount : (action.session?.participant_count || state.attendance),
         participants,
         questions,
-        activeQuestionId: action.currentQuestion?.question_id || state.activeQuestionId
+        answers,
+        results,
+        activeQuestionId: action.currentQuestion?.question_id || action.session?.current_question?.question_id || state.activeQuestionId
       };
     }
     case "userJoined": {
@@ -174,23 +166,6 @@ function sessionReducer(state, action) {
       };
     default: return state;
   }
-}
-
-// Auto-simulate classmate answers when a question goes live
-function useAutoSimulate(state, dispatch) {
-  const seenRef = useRefA({});
-  useEffectA(() => {
-    const liveQ = state.questions.find(q => q.id === state.activeQuestionId && q.status === "live");
-    if (!liveQ) return;
-    if (seenRef.current[liveQ.id]) return;
-    seenRef.current[liveQ.id] = true;
-
-    const timers = [];
-    [1500, 3000, 4500, 6500, 9000].forEach((delay, i) => {
-      timers.push(setTimeout(() => dispatch({ type: "simulateAnswers", qid: liveQ.id, count: 2 + i }), delay));
-    });
-    return () => timers.forEach(clearTimeout);
-  }, [state.activeQuestionId, state.questions]);
 }
 
 // ===== TWEAKS PANEL =====
@@ -396,7 +371,6 @@ const App = () => {
   });
 
   const [sessionState, dispatch] = useReducerA(sessionReducer, null, initialSession);
-  useAutoSimulate(sessionState, dispatch);
 
   const [socket, setSocket] = useStateA(null);
   const [socketConnected, setSocketConnected] = useStateA(false);
@@ -533,10 +507,10 @@ const App = () => {
       dispatch({ type: "setResults", qid: question_id, results: distribution || {} });
     });
 
-    sock.on("answer_submitted", ({ question_id, student_id, answer }) => {
+    sock.on("answer_submitted", ({ question_id, student_id, student_name, answer }) => {
       const payload = Array.isArray(answer)
-        ? { studentId: student_id, choices: answer }
-        : { studentId: student_id, text: answer };
+        ? { studentId: student_id, studentName: student_name, choices: answer }
+        : { studentId: student_id, studentName: student_name, text: answer };
       dispatch({ type: "answer", qid: question_id, answer: payload });
     });
 
@@ -659,7 +633,7 @@ const App = () => {
       }}>
         {showFaculty && (
           <Pane
-            title="Faculty" subtitle=" -  Prof. Ananya Rao"
+            title="Faculty"
             icon="edit"
             crumb={<FacultyStageCrumb stage={facultyStage} setStage={setFacultyStage} />}
           >
