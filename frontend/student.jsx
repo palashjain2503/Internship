@@ -162,7 +162,7 @@ const StudentEnded = ({ sessionId, endedAt }) => (
 );
 
 // ===== DISCUSSION (case + live question) =====
-const StudentDiscussion = ({ studentName, sessionState, studentId, caseData, sessionId }) => {
+const StudentDiscussion = ({ studentName, sessionState, studentId, caseData, sessionId, dispatch }) => {
   const c = caseData;
   const liveQ = sessionState.questions.find(q => q.id === sessionState.activeQuestionId);
 
@@ -427,7 +427,7 @@ const StudentView = ({ stage, setStage, studentName, setStudentName, sessionStat
   if (sessionEnded) return <StudentEnded sessionId={sessionId} endedAt={sessionEndedAt} />;
   if (stage === "join") return <StudentJoin caseData={caseData} onJoin={handleJoin} socketConnected={socketConnected} sessionId={sessionId} error={joinError} />;
   if (stage === "read") return <StudentReader caseData={caseData} studentName={studentName} onConfirmRead={() => setStage("discuss")} sessionId={sessionId} />;
-  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} sessionId={sessionId} />;
+  if (stage === "discuss") return <StudentDiscussion caseData={caseData} studentName={studentName} studentId={studentId} sessionState={sessionState} sessionId={sessionId} dispatch={dispatch} />;
   return null;
 };
 
